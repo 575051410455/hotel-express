@@ -748,6 +748,7 @@ STEP_FIELDS = {
     "after", "required", "pause", "dialogs", "keys", "method", "else_skip",
 }
 VALUE_KINDS = {"date", "amount"}
+DIALOG_ACTIONS = {"accept", "decline", "abort"}
 
 
 def worker_methods() -> set[str]:
@@ -809,6 +810,34 @@ def cmd_check_forms(inv: Inventory, path: Path) -> int:
 
         if not spec.get("menu_keys"):
             warnings.append(f"{doc}: ไม่มี menu_keys — navigate() จะ error ตอนรัน")
+
+        for index, entry in enumerate(spec.get("dialog_rules") or []):
+            where = f"{doc}.dialog_rules[{index}]"
+            if isinstance(entry, dict):
+                pattern, action = entry.get("match"), entry.get("action")
+            elif isinstance(entry, (list, tuple)) and len(entry) == 2:
+                pattern, action = entry
+            else:
+                problems.append(f"{where}: ต้องเป็น object ที่มี match/action")
+                continue
+
+            if not pattern or not action:
+                problems.append(f"{where}: ต้องมีทั้ง match และ action")
+                continue
+            try:
+                re.compile(str(pattern))
+            except re.error as exc:
+                problems.append(f"{where}: regex ใช้ไม่ได้ ({exc})")
+
+            action = str(action)
+            if action.startswith("choose:"):
+                if not action[len("choose:"):].strip():
+                    problems.append(f"{where}: choose: ต้องระบุข้อความตัวเลือกต่อท้าย")
+            elif action not in DIALOG_ACTIONS:
+                problems.append(
+                    f"{where}: action {action!r} ไม่รู้จัก "
+                    f"(ใช้ได้: {', '.join(sorted(DIALOG_ACTIONS))}, choose:<ข้อความ>)"
+                )
 
         steps = spec.get("header")
         if not isinstance(steps, list) or not steps:

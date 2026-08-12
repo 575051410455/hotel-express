@@ -88,5 +88,124 @@
       {"do": "fill", "key": "txt_remarks", "from": "remarks", "max_len": 30,
        "label": "หมายเหตุ"}
     ]
+  },
+
+  "_STATUS_ของ 4 ชนิดข้างล่าง": [
+    "OE / IV / PS / RE ถอดมาจาก docs/express-flows/ แต่ **ยังไม่มี worker class**",
+    "เตรียมไว้ล่วงหน้าเพื่อให้เอาไปยืนยันลำดับ TAB ที่หน้างานได้เลย",
+    "ยังไม่มี _items() -> รันจริงยังไม่ได้ ต้องเขียน worker ก่อน",
+    "",
+    "ทุกลำดับข้างล่างมาจากเอกสารที่ถอดจากวิดีโอสอน ไม่ใช่จากหน้าจอจริง",
+    "ต้องยืนยันด้วย Accessibility Insights -> Tab Stops ก่อนใช้งานจริงเสมอ"
+  ],
+
+  "OE": {
+    "menu_label": "ซื้อ -> ข้อ 5 บันทึกค่าใช้จ่ายอื่น ๆ",
+    "menu_keys": ["%p", "5"],
+    "_source": "docs/express-flows/dev-oe.md §2",
+    "header": [
+      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
+       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
+
+      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run OE เอง)"},
+
+      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
+       "label": "วันที่จ่าย", "required": true},
+
+      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
+       "label": "ผู้จำหน่าย", "required": true,
+       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"},
+
+      {"do": "fill", "key": "txt_bill_no", "from": "bill_no", "label": "เลขที่บิล"},
+      {"do": "fill", "key": "txt_bill_date", "from": "bill_date", "as": "date",
+       "label": "รวท. ลงวันที่"},
+
+      {"do": "fill", "key": "txt_description", "from": "description", "max_len": 30,
+       "label": "คำอธิบาย"}
+    ]
+  },
+
+  "IV": {
+    "menu_label": "ขาย -> ข้อ 4 ขายเงินเชื่อ",
+    "menu_keys": ["%s", "4"],
+    "_source": "docs/express-flows/dev-service.md §2 (สเตปที่ 1)",
+    "_warning": "PRD §4.3.1 ระบุช่อง PO/พนักงานขาย/เขตการขาย เพิ่มด้วย แต่ dev-service.md ไม่ได้พูดถึง — ต้องยืนยันที่หน้างานว่ามีกี่ช่อง",
+    "header": [
+      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
+       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
+
+      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run IV เอง)"},
+
+      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
+       "label": "วันที่บิล", "required": true},
+
+      {"do": "fill", "key": "txt_customer", "from": "customer_code",
+       "label": "รหัสลูกค้า", "required": true,
+       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกลูกค้า"},
+
+      {"do": "fill", "key": "txt_po_reference", "from": "po_reference",
+       "label": "อ้างถึงใบสั่งซื้อลูกค้า"},
+      {"do": "fill", "key": "txt_salesman", "from": "salesman", "label": "พนักงานขาย"}
+    ],
+    "dialog_rules": [
+      {
+        "match": "ประเภทภาษีขาย|เกณฑ์เงินสด|เกณฑ์สิทธิ",
+        "action": "choose:เกณฑ์เงินสด",
+        "_why": "งานบริการรับรู้ภาษีตอนรับเงิน ไม่ใช่ตอนออกบิล — กดตกลงเฉย ๆ จะได้เกณฑ์สิทธิซึ่งผิด (dev-service.md §2 ข้อ 5)",
+        "_warning": "กฎนี้จะยิงกับ IV ทุกใบ ถ้าขายสินค้าปกติ (ไม่ใช่บริการ) ต้องลบกฎนี้ออกหรือย้ายไปไว้ใน worker แยก"
+      }
+    ]
+  },
+
+  "PS": {
+    "menu_label": "การเงิน -> ข้อ 2 จ่ายเงิน -> ข้อ 4 จ่ายชำระหนี้",
+    "menu_keys": ["%f", "2", "4"],
+    "_source": "docs/express-flows/dev-ps-re.md §2",
+    "header": [
+      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
+       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
+
+      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run PS เอง)"},
+
+      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
+       "label": "วันที่ชำระ", "required": true},
+
+      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
+       "label": "ผู้จำหน่าย", "required": true,
+       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"}
+    ],
+    "dialog_rules": [
+      {
+        "match": "ยอดเงินไม่เรียบร้อย|ยอดไม่ตรง|ไม่เท่ากับ",
+        "action": "accept",
+        "_why": "เป็นขั้นตอนปกติของการจ่ายเงินสด+เช็ค ไม่ใช่ error (dev-ps-re.md §4.1)"
+      }
+    ]
+  },
+
+  "RE": {
+    "menu_label": "การเงิน -> ข้อ 1 รับเงิน -> ข้อ 5 รับชำระหนี้",
+    "menu_keys": ["%f", "1", "5"],
+    "_source": "docs/express-flows/dev-ps-re.md §2 + dev-service.md §2 (สเตปที่ 2)",
+    "header": [
+      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
+       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
+
+      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run RE เอง)"},
+
+      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
+       "label": "วันที่รับเงิน", "required": true},
+
+      {"do": "fill", "key": "txt_customer", "from": "customer_code",
+       "label": "รหัสลูกค้า", "required": true,
+       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกลูกค้า"}
+    ],
+    "dialog_rules": [
+      {
+        "match": "ยอดเงินไม่เรียบร้อย|ยอดไม่ตรง|ไม่เท่ากับ",
+        "action": "accept",
+        "_why": "ขั้นตอนปกติของการรับเงินสด+เช็ค (dev-ps-re.md §4.1)"
+      }
+    ]
   }
 }

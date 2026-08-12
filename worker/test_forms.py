@@ -147,6 +147,77 @@ def test_explicit_settings_win() -> bool:
     return ok
 
 
+# ---------------------------------------------------------------------------
+# popup ที่ "ถามให้เลือก" ไม่ใช่ "ถามให้ยืนยัน"
+# ---------------------------------------------------------------------------
+class FakeCtrl:
+    def __init__(self, ok=True):
+        self.ok, self.clicked = ok, False
+
+    def exists(self, timeout=0):
+        return self.ok
+
+    def wrapper_object(self):
+        return self
+
+    def click_input(self):
+        self.clicked = True
+
+
+class FakeDialog:
+    """popup ปลอมที่มีตัวเลือกชื่อ options เท่านั้น"""
+
+    def __init__(self, options):
+        self.options, self.picked = options, []
+
+    def child_window(self, **kw):
+        title = kw.get("title") or kw.get("title_re") or ""
+        for opt in self.options:
+            if opt in str(title):
+                ctrl = FakeCtrl(True)
+                self.picked.append(opt)
+                return ctrl
+        return FakeCtrl(False)
+
+    def set_focus(self):
+        pass
+
+
+def test_choose_picks_option() -> bool:
+    worker = ExpressIVStub()
+    dlg = FakeDialog(["เกณฑ์เงินสด", "เกณฑ์สิทธิ"])
+    ok = worker._choose_in_dialog(dlg, "เกณฑ์เงินสด")
+    print(f"  {'ok  ' if ok else 'FAIL'} เลือกตัวเลือกใน popup ได้ (picked={dlg.picked[:1]})")
+    return ok
+
+
+def test_choose_missing_option_fails_loudly() -> bool:
+    """เลือกไม่ได้ต้องคืน False — ห้ามเงียบแล้วปล่อยให้กดตกลงเอาค่า default"""
+    worker = ExpressIVStub()
+    dlg = FakeDialog(["อย่างอื่น"])
+    ok = worker._choose_in_dialog(dlg, "เกณฑ์เงินสด")
+    print(f"  {'ok  ' if not ok else 'FAIL'} หาตัวเลือกไม่เจอ -> คืน False ไม่กดตกลงมั่ว")
+    return not ok
+
+
+def test_config_dialog_rules_loaded() -> bool:
+    worker = ExpressIVStub()
+    rules = dict(worker.dialog_rules)
+    match = next((a for p, a in worker.dialog_rules if "เกณฑ์เงินสด" in p), None)
+    ok = match == "choose:เกณฑ์เงินสด"
+    print(f"  {'ok  ' if ok else 'FAIL'} กฎ choose: ของ IV มาจาก express_forms.json ({match})")
+    # กฎจาก config ต้องมาก่อนกฎกลาง
+    first = worker.dialog_rules[0][0]
+    order_ok = "ประเภทภาษีขาย" in first
+    print(f"  {'ok  ' if order_ok else 'FAIL'} กฎจาก config มาก่อนกฎกลาง ({first[:24]}…)")
+    return ok and order_ok
+
+
+class ExpressIVStub(express_base.ExpressWorkerBase):
+    DOC_PREFIX = "IV"
+    DOC_NAME = "ขายเงินเชื่อ"
+
+
 def main() -> int:
     express_base.log = express_base.setup_logging(None, 40)  # เงียบ log ระหว่างเทส
 
@@ -161,6 +232,12 @@ def main() -> int:
         test_required_missing_raises(),
         test_menu_keys_from_config(),
         test_explicit_settings_win(),
+    ]
+    print("\npopup ที่ถามให้เลือก:")
+    results += [
+        test_choose_picks_option(),
+        test_choose_missing_option_fails_loudly(),
+        test_config_dialog_rules_loaded(),
     ]
 
     passed = sum(1 for r in results if r)

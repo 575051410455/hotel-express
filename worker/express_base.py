@@ -157,6 +157,10 @@ COMMON_DIALOG_RULES: list[tuple[str, str]] = [
 ]
 DEFAULT_DIALOG_ACTION = "accept"
 
+# action พิเศษ: "choose:<ข้อความตัวเลือก>" = เลือกตัวเลือกใน popup ก่อนกดตกลง
+# ใช้กับ popup ที่ "ถามให้เลือก" ไม่ใช่ "ถามให้ยืนยัน" — กดตกลงเฉย ๆ จะได้ค่า default
+CHOOSE_PREFIX = "choose:"
+
 
 # selector ที่ทุกชนิดเอกสารใช้ร่วมกัน — worker แต่ละตัว merge ของตัวเองทับ
 #
@@ -469,10 +473,17 @@ class ExpressWorkerBase:
         merged = deep_merge(BASE_ELEMENTS, self.ELEMENTS)
         self.elements = elements if elements is not None else merged
         self.settings = {**BASE_SETTINGS, **(settings or {})}
-        self.dialog_rules = list(COMMON_DIALOG_RULES) + list(self.EXTRA_DIALOG_RULES)
-
         # ลำดับ field และคีย์เมนูของเอกสารชนิดนี้ (ดู express_forms.json)
         self.forms = load_form_spec(self.DOC_PREFIX)
+
+        # กฎจาก config มาก่อน เพราะเจาะจงกับเอกสารชนิดนั้นที่สุด
+        # (กฎ "เอกสารซ้ำ" ไม่ได้พึ่งลำดับนี้ — handle_dialogs raise แยกต่างหาก
+        #  หลังจัดการ popup เสร็จ ไม่ว่ากฎไหนจะ match ก่อนก็ตาม)
+        self.dialog_rules = (
+            self._config_dialog_rules()
+            + list(self.EXTRA_DIALOG_RULES)
+            + list(COMMON_DIALOG_RULES)
+        )
         menu_keys = self.forms.get("menu_keys")
         if menu_keys and not self.settings.get("menu_keys"):
             self.settings["menu_keys"] = tuple(menu_keys)
@@ -836,6 +847,33 @@ class ExpressWorkerBase:
                 return action
         return DEFAULT_DIALOG_ACTION
 
+    def _choose_in_dialog(self, dlg: Any, label: str) -> bool:
+        """เลือกตัวเลือกใน popup ที่ 'ถามให้เลือก' ไม่ใช่แค่ 'ถามให้ยืนยัน'
+
+        เช่น ตอนเซฟใบขายบริการ Express จะถามประเภทภาษีขาย ซึ่งการกดตกลงเฉย ๆ
+        จะได้ค่า default (เกณฑ์สิทธิ) แทนที่จะเป็นเกณฑ์เงินสด — ผิดทั้งใบและ
+        ต้องไปแก้ที่ระบบภาษีทีหลัง จึงต้องเลือกให้ตรงก่อนค่อยกดตกลง
+
+        คืน True เมื่อคลิกตัวเลือกได้จริง — คืน False ให้ผู้เรียกตัดสินใจต่อ
+        เพราะการ 'เลือกไม่ได้แต่กดตกลงไปเลย' อันตรายกว่าการหยุด
+        """
+        for control_type in ("RadioButton", "ListItem", "Button", "CheckBox", "Text"):
+            try:
+                option = dlg.child_window(title_re=f".*{re.escape(label)}.*",
+                                          control_type=control_type)
+                if option.exists(timeout=0.5):
+                    option.wrapper_object().click_input()
+                    log.info("เลือก %r ใน popup (%s)", label, control_type)
+                    self._pause("click")
+                    return True
+            except Exception:
+                continue
+
+        # UIA มองไม่เห็นตัวเลือก (FoxPro วาดเอง) — ยังไม่มีทาง fallback ที่ปลอดภัย
+        # เพราะเดาตำแหน่ง/ลำดับ TAB ของตัวเลือกผิด = เลือกผิดแบบเงียบ ๆ
+        log.error("หาตัวเลือก %r ใน popup ไม่เจอ", label)
+        return False
+
     def _press_dialog_button(self, dlg: Any, names: Iterable[str],
                              fallback_key: str) -> bool:
         """คลิกปุ่มใน popup ตามชื่อ ถ้าไม่เจอปุ่มก็ส่งคีย์แทน"""
@@ -882,7 +920,17 @@ class ExpressWorkerBase:
             self.dialog_log.append(message)
 
             action = self._decide_dialog_action(message)
-            if action == "decline":
+            if action.startswith(CHOOSE_PREFIX):
+                label = action[len(CHOOSE_PREFIX):].strip()
+                if not self._choose_in_dialog(dlg, label):
+                    # กดตกลงทั้งที่เลือกไม่ได้ = ยอมรับค่า default เงียบ ๆ
+                    # ซึ่งสำหรับ popup ประเภทนี้แปลว่าเอกสารผิดประเภทไปแล้ว
+                    raise ExpressError(
+                        f"popup ขอให้เลือก {label!r} แต่หาตัวเลือกไม่เจอ: {message} "
+                        "— หยุดงานนี้ ให้คนไปเลือกเอง ดีกว่าปล่อยให้ระบบใช้ค่า default"
+                    )
+                self._press_dialog_button(dlg, ACCEPT_BUTTON_NAMES, "{ENTER}")
+            elif action == "decline":
                 self._press_dialog_button(dlg, DECLINE_BUTTON_NAMES, "{ESC}")
             else:
                 self._press_dialog_button(dlg, ACCEPT_BUTTON_NAMES, "{ENTER}")
@@ -1215,6 +1263,22 @@ class ExpressWorkerBase:
             log.warning("%s ยาวเกิน %s ตัว ถูกตัดเป็น %r", label, max_len, trimmed)
             return trimmed
         return text
+
+    def _config_dialog_rules(self) -> list[tuple[str, str]]:
+        """อ่านกฎ popup ของเอกสารชนิดนี้จาก express_forms.json
+
+        เก็บไว้ใน config ด้วยเหตุผลเดียวกับลำดับ TAB — ข้อความ popup จริงต้องไปเก็บ
+        จากหน้าจอ แล้วคนที่ไปหน้างานควรแก้ได้เองโดยไม่ต้องแตะ Python
+        """
+        rules: list[tuple[str, str]] = []
+        for entry in self.forms.get("dialog_rules") or []:
+            if isinstance(entry, dict) and entry.get("match") and entry.get("action"):
+                rules.append((str(entry["match"]), str(entry["action"])))
+            elif isinstance(entry, (list, tuple)) and len(entry) == 2:
+                rules.append((str(entry[0]), str(entry[1])))
+            else:
+                log.warning("ข้าม dialog rule ที่รูปแบบไม่ถูก: %r", entry)
+        return rules
 
     def header_steps(self) -> list[dict[str, Any]]:
         return list(self.forms.get("header") or [])
