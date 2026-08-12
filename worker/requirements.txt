@@ -1,0 +1,18 @@
+# Express ERP Auto-Key RPA worker -- Windows only
+#
+# REQUIRES PYTHON 3.12  (py -3.12 -m pip install -r requirements.txt)
+#   - pywinauto / comtypes are not proven on Python 3.13+; the COM + UIA glue is the
+#     fragile part and 3.12 is the last version with broad real-world coverage.
+#   - This must run on the same Windows machine where Express ERP itself is installed,
+#     because the automation drives the live Visual FoxPro window on that desktop.
+#   - Install for the SAME user/session that runs Express -- a different session cannot
+#     see or drive its windows.
+
+pywinauto==0.6.8        # UI automation core: window discovery, control trees, keyboard/mouse input
+comtypes==1.4.8         # COM bridge that the pywinauto "uia" backend is built on (required, not optional)
+pywin32==306            # win32 backend: raw HWND handles, window enumeration, focus and process lookups
+pyperclip==1.9.0        # clipboard paste -- the ONLY reliable way to enter Thai text into FoxPro fields,
+                        # because type_keys() cannot send Thai characters at all
+Pillow==10.4.0          # screenshots: pywinauto's .capture_as_image() returns a PIL Image
+dbfread==2.0.7          # read-only verification of what Express actually wrote into its .DBF tables
+                        # (never trust the on-screen result -- confirm against the data files)

@@ -1,0 +1,30 @@
+{
+  "_README": [
+    "ไฟล์นี้ merge ทับ EXPRESS_ELEMENTS ใน express_rr_worker.py ตอน runtime",
+    "แก้ selector ที่นี่ ไม่ต้องแตะโค้ด — deploy ใหม่ได้โดยไม่ต้อง review Python",
+    "",
+    "วิธีหาค่า: เปิด Accessibility Insights for Windows -> Live Inspect -> Ctrl+Alt+H",
+    "หรือรัน: python inspect_express_ui.py --json tree.json",
+    "",
+    "การแมป:  AutomationId -> auto_id | Name -> name | ControlType -> control_type",
+    "         ClassName -> class_name | ถ้าซ้ำหลายตัวใช้ found_index (0,1,2..)",
+    "",
+    "ค่าที่ยังไม่ได้ยืนยันกับ Express ตัวจริง ให้ลบ key นั้นออกไปเลย ดีกว่าใส่ค่าเดา",
+    "เพราะสคริปต์จะ fallback ไป keyboard ให้เองเมื่อไม่มี selector",
+    "",
+    "ตัวอย่างการ override (ลบ _EXAMPLE ออกแล้วย้ายขึ้นมาใช้จริง):",
+    "  \"header_fields\": { \"txt_supplier\": {\"auto_id\": \"txtSupplier\", \"control_type\": \"Edit\"} }"
+  ],
+
+  "_EXAMPLE_ที่ยืนยันแล้วค่อยย้ายออกจาก_EXAMPLE": {
+    "main_window": {
+      "title_re": ".*Express.*"
+    },
+    "header_fields": {
+      "txt_supplier": {
+        "auto_id": "PUT_REAL_AUTOMATION_ID_HERE",
+        "control_type": "Edit"
+      }
+    }
+  }
+}
