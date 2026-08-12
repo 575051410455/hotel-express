@@ -840,14 +840,19 @@ class ExpressWorkerBase:
                 continue
         return " | ".join(parts).strip()
 
-    def _decide_dialog_action(self, message: str) -> str:
-        for pattern, action in self.dialog_rules:
+    def _decide_dialog_action(self, message: str) -> tuple[str, Optional[str]]:
+        """คืน (action, keys) — keys คือคีย์ลัดสำรองที่ตั้งไว้ใน config ของกฎนั้น"""
+        for rule in self.dialog_rules:
+            pattern, action = rule[0], rule[1]
+            keys = rule[2] if len(rule) > 2 else None
             if re.search(pattern, message, re.IGNORECASE):
-                log.info("popup ตรงกฎ %r -> %s", pattern, action)
-                return action
-        return DEFAULT_DIALOG_ACTION
+                log.info("popup ตรงกฎ %r -> %s%s", pattern, action,
+                         f" (คีย์สำรอง {keys!r})" if keys else "")
+                return action, keys
+        return DEFAULT_DIALOG_ACTION, None
 
-    def _choose_in_dialog(self, dlg: Any, label: str) -> bool:
+    def _choose_in_dialog(self, dlg: Any, label: str,
+                          keys: Optional[str] = None) -> bool:
         """เลือกตัวเลือกใน popup ที่ 'ถามให้เลือก' ไม่ใช่แค่ 'ถามให้ยืนยัน'
 
         เช่น ตอนเซฟใบขายบริการ Express จะถามประเภทภาษีขาย ซึ่งการกดตกลงเฉย ๆ
@@ -869,9 +874,25 @@ class ExpressWorkerBase:
             except Exception:
                 continue
 
-        # UIA มองไม่เห็นตัวเลือก (FoxPro วาดเอง) — ยังไม่มีทาง fallback ที่ปลอดภัย
-        # เพราะเดาตำแหน่ง/ลำดับ TAB ของตัวเลือกผิด = เลือกผิดแบบเงียบ ๆ
-        log.error("หาตัวเลือก %r ใน popup ไม่เจอ", label)
+        # UIA มองไม่เห็นตัวเลือก — เป็นเรื่องปกติของ FoxPro ที่วาด popup เอง
+        # ใช้คีย์สำรองได้ แต่ต้องเป็นคีย์ที่ "คนไปจดมาจากหน้าจอจริง" แล้วใส่ไว้ใน
+        # config เท่านั้น ไม่ใช่ให้โค้ดเดาลำดับตัวเลือกเอง เพราะเดาผิด = เลือกผิด
+        # แบบเงียบ ๆ ซึ่งบนหน้าบริการแปลว่าลงบัญชีผิดเกณฑ์ภาษี
+        if keys:
+            log.warning("UIA ไม่เห็นตัวเลือก %r — ใช้คีย์สำรองจาก config: %r", label, keys)
+            try:
+                dlg.set_focus()
+            except Exception:
+                pass
+            self._keys(keys, kind="click")
+            self._pause("click")
+            # ยืนยันไม่ได้ว่าเลือกถูกจริง จึงบันทึกไว้ให้ตรวจย้อนหลังได้เสมอ
+            self.dialog_log.append(
+                f"[choose-by-keys] {label!r} ด้วยคีย์ {keys!r} — ยังไม่ได้ยืนยันผลจากหน้าจอ"
+            )
+            return True
+
+        log.error("หาตัวเลือก %r ใน popup ไม่เจอ และไม่มีคีย์สำรองใน config", label)
         return False
 
     def _press_dialog_button(self, dlg: Any, names: Iterable[str],
@@ -919,15 +940,16 @@ class ExpressWorkerBase:
             messages.append(message)
             self.dialog_log.append(message)
 
-            action = self._decide_dialog_action(message)
+            action, keys = self._decide_dialog_action(message)
             if action.startswith(CHOOSE_PREFIX):
                 label = action[len(CHOOSE_PREFIX):].strip()
-                if not self._choose_in_dialog(dlg, label):
+                if not self._choose_in_dialog(dlg, label, keys):
                     # กดตกลงทั้งที่เลือกไม่ได้ = ยอมรับค่า default เงียบ ๆ
                     # ซึ่งสำหรับ popup ประเภทนี้แปลว่าเอกสารผิดประเภทไปแล้ว
                     raise ExpressError(
                         f"popup ขอให้เลือก {label!r} แต่หาตัวเลือกไม่เจอ: {message} "
-                        "— หยุดงานนี้ ให้คนไปเลือกเอง ดีกว่าปล่อยให้ระบบใช้ค่า default"
+                        "— หยุดงานนี้ ให้คนไปเลือกเอง ดีกว่าปล่อยให้ระบบใช้ค่า default "
+                        "(ถ้ารู้คีย์ลัดของตัวเลือกแล้ว ใส่ \"keys\" ในกฎที่ express_forms.json)"
                     )
                 self._press_dialog_button(dlg, ACCEPT_BUTTON_NAMES, "{ENTER}")
             elif action == "decline":
@@ -1270,12 +1292,15 @@ class ExpressWorkerBase:
         เก็บไว้ใน config ด้วยเหตุผลเดียวกับลำดับ TAB — ข้อความ popup จริงต้องไปเก็บ
         จากหน้าจอ แล้วคนที่ไปหน้างานควรแก้ได้เองโดยไม่ต้องแตะ Python
         """
-        rules: list[tuple[str, str]] = []
+        rules: list[tuple[str, str, Optional[str]]] = []
         for entry in self.forms.get("dialog_rules") or []:
             if isinstance(entry, dict) and entry.get("match") and entry.get("action"):
-                rules.append((str(entry["match"]), str(entry["action"])))
-            elif isinstance(entry, (list, tuple)) and len(entry) == 2:
-                rules.append((str(entry[0]), str(entry[1])))
+                keys = entry.get("keys")
+                rules.append((str(entry["match"]), str(entry["action"]),
+                              str(keys) if keys else None))
+            elif isinstance(entry, (list, tuple)) and len(entry) >= 2:
+                keys = entry[2] if len(entry) > 2 else None
+                rules.append((str(entry[0]), str(entry[1]), str(keys) if keys else None))
             else:
                 log.warning("ข้าม dialog rule ที่รูปแบบไม่ถูก: %r", entry)
         return rules

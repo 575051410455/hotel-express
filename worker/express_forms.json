@@ -23,73 +23,170 @@
     "  pause / dialogs     หน่วงและเคลียร์ popup หลังช่องนี้",
     "",
     "ถ้าไม่ใส่ required ไว้ แล้ว payload ไม่มีค่า ระบบจะ 'ข้ามด้วย TAB' ให้",
-    "— สำคัญมาก เพราะจำนวน TAB ต้องเท่าเดิมเสมอ ไม่งั้นช่องถัดไปเลื่อน"
+    "— สำคัญมาก เพราะจำนวน TAB ต้องเท่าเดิมเสมอ ไม่งั้นช่องถัดไปเลื่อน",
+    "",
+    "dialog_rules: กฎจัดการ popup ของเอกสารชนิดนี้ (มาก่อนกฎกลางใน express_base)",
+    "  {\"match\": \"regex\", \"action\": \"accept|decline|abort|choose:<ตัวเลือก>\"}",
+    "",
+    "  action \"choose:\" ใช้กับ popup ที่ 'ถามให้เลือก' ไม่ใช่ 'ถามให้ยืนยัน'",
+    "  ระบบจะหาตัวเลือกจาก UIA ก่อน ถ้าหาไม่เจอ (ปกติของ FoxPro) จะใช้ \"keys\"",
+    "  ที่ระบุไว้แทน เช่น \"keys\": \"%c\" หรือ \"keys\": \"{DOWN}{ENTER}\"",
+    "",
+    "  ⚠ \"keys\" ต้องเป็นคีย์ที่ไปกดจริงหน้าเครื่องแล้วเท่านั้น ห้ามเดา",
+    "  ถ้าไม่ใส่ keys แล้ว UIA หาตัวเลือกไม่เจอ ระบบจะ 'หยุดงาน' ให้คนมาเลือกเอง",
+    "  ซึ่งปลอดภัยกว่าการกดตกลงแล้วได้ค่า default ผิดแบบไม่มีใครรู้"
   ],
-
   "RR": {
     "menu_label": "ซื้อ -> ข้อ 4 ซื้อเงินเชื่อ",
-    "menu_keys": ["%p", "4"],
+    "menu_keys": [
+      "%p",
+      "4"
+    ],
     "header": [
-      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
-       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
-
-      {"do": "skip", "label": "แผนก"},
-      {"do": "skip", "label": "เลขที่ใบรับสินค้า (ให้ระบบ run RR เอง)"},
-
-      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
-       "label": "วันที่", "required": true},
-
-      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
-       "label": "ผู้จำหน่าย", "required": true,
-       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"},
-
-      {"do": "call", "method": "_select_po", "from": "po_number",
-       "else_skip": "อ้างถึงใบสั่งซื้อ (ไม่ระบุ PO)"},
-
-      {"do": "fill", "key": "txt_bill_no", "from": "bill_no", "label": "เลขที่บิล"},
-      {"do": "fill", "key": "txt_bill_date", "from": "bill_date", "as": "date",
-       "label": "รวท. ลงวันที่"},
-      {"do": "fill", "key": "txt_remarks", "from": "remarks", "max_len": 30,
-       "label": "หมายเหตุ"},
-
-      {"do": "skip", "label": "เครดิต/ครบกำหนด (Express เติมจาก master)", "count": 2}
+      {
+        "do": "click",
+        "key": "btn_add",
+        "keys": "%a",
+        "label": "เพิ่ม",
+        "pause": "window",
+        "dialogs": "หลังกดเพิ่ม"
+      },
+      {
+        "do": "skip",
+        "label": "แผนก"
+      },
+      {
+        "do": "skip",
+        "label": "เลขที่ใบรับสินค้า (ให้ระบบ run RR เอง)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_date",
+        "from": "date",
+        "as": "date",
+        "label": "วันที่",
+        "required": true
+      },
+      {
+        "do": "fill",
+        "key": "txt_supplier",
+        "from": "supplier_code",
+        "label": "ผู้จำหน่าย",
+        "required": true,
+        "after": "{ENTER}",
+        "pause": "window",
+        "dialogs": "หลังกรอกผู้จำหน่าย"
+      },
+      {
+        "do": "call",
+        "method": "_select_po",
+        "from": "po_number",
+        "else_skip": "อ้างถึงใบสั่งซื้อ (ไม่ระบุ PO)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_bill_no",
+        "from": "bill_no",
+        "label": "เลขที่บิล"
+      },
+      {
+        "do": "fill",
+        "key": "txt_bill_date",
+        "from": "bill_date",
+        "as": "date",
+        "label": "รวท. ลงวันที่"
+      },
+      {
+        "do": "fill",
+        "key": "txt_remarks",
+        "from": "remarks",
+        "max_len": 30,
+        "label": "หมายเหตุ"
+      },
+      {
+        "do": "skip",
+        "label": "เครดิต/ครบกำหนด (Express เติมจาก master)",
+        "count": 2
+      }
     ]
   },
-
   "GR": {
     "menu_label": "การเงิน -> ข้อ 2 จ่ายเงิน -> ข้อ 3 ใบลดหนี้ ส่งคืนสินค้า",
-    "menu_keys": ["%f", "2", "3"],
+    "menu_keys": [
+      "%f",
+      "2",
+      "3"
+    ],
     "header": [
-      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
-       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
-
-      {"do": "skip", "label": "เลขที่ใบลดหนี้ (ให้ระบบ run GR เอง)"},
-
-      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
-       "label": "วันที่", "required": true},
-
-      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
-       "label": "ผู้จำหน่าย", "required": true,
-       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"},
-
-      {"do": "call", "method": "_select_reference_rr", "from": "ref_rr_no",
-       "required": true},
-
-      {"do": "fill", "key": "txt_original_amount", "from": "original_amount",
-       "as": "amount", "label": "มูลค่าใบกำกับเดิม"},
-
-      {"do": "fill", "key": "txt_debit_note_no", "from": "debit_note_no",
-       "label": "เลขที่ใบอนุมัติลดหนี้"},
-      {"do": "fill", "key": "txt_debit_note_date", "from": "debit_note_date",
-       "as": "date", "label": "วันที่ใบอนุมัติลดหนี้"},
-
-      {"do": "skip", "label": "ประเภทราคา (ตามใบ RR ที่อ้างถึง)"},
-
-      {"do": "fill", "key": "txt_remarks", "from": "remarks", "max_len": 30,
-       "label": "หมายเหตุ"}
+      {
+        "do": "click",
+        "key": "btn_add",
+        "keys": "%a",
+        "label": "เพิ่ม",
+        "pause": "window",
+        "dialogs": "หลังกดเพิ่ม"
+      },
+      {
+        "do": "skip",
+        "label": "เลขที่ใบลดหนี้ (ให้ระบบ run GR เอง)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_date",
+        "from": "date",
+        "as": "date",
+        "label": "วันที่",
+        "required": true
+      },
+      {
+        "do": "fill",
+        "key": "txt_supplier",
+        "from": "supplier_code",
+        "label": "ผู้จำหน่าย",
+        "required": true,
+        "after": "{ENTER}",
+        "pause": "window",
+        "dialogs": "หลังกรอกผู้จำหน่าย"
+      },
+      {
+        "do": "call",
+        "method": "_select_reference_rr",
+        "from": "ref_rr_no",
+        "required": true
+      },
+      {
+        "do": "fill",
+        "key": "txt_original_amount",
+        "from": "original_amount",
+        "as": "amount",
+        "label": "มูลค่าใบกำกับเดิม"
+      },
+      {
+        "do": "fill",
+        "key": "txt_debit_note_no",
+        "from": "debit_note_no",
+        "label": "เลขที่ใบอนุมัติลดหนี้"
+      },
+      {
+        "do": "fill",
+        "key": "txt_debit_note_date",
+        "from": "debit_note_date",
+        "as": "date",
+        "label": "วันที่ใบอนุมัติลดหนี้"
+      },
+      {
+        "do": "skip",
+        "label": "ประเภทราคา (ตามใบ RR ที่อ้างถึง)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_remarks",
+        "from": "remarks",
+        "max_len": 30,
+        "label": "หมายเหตุ"
+      }
     ]
   },
-
   "_STATUS_ของ 4 ชนิดข้างล่าง": [
     "OE / IV / PS / RE ถอดมาจาก docs/express-flows/ แต่ **ยังไม่มี worker class**",
     "เตรียมไว้ล่วงหน้าเพื่อให้เอาไปยืนยันลำดับ TAB ที่หน้างานได้เลย",
@@ -98,81 +195,250 @@
     "ทุกลำดับข้างล่างมาจากเอกสารที่ถอดจากวิดีโอสอน ไม่ใช่จากหน้าจอจริง",
     "ต้องยืนยันด้วย Accessibility Insights -> Tab Stops ก่อนใช้งานจริงเสมอ"
   ],
-
   "OE": {
     "menu_label": "ซื้อ -> ข้อ 5 บันทึกค่าใช้จ่ายอื่น ๆ",
-    "menu_keys": ["%p", "5"],
+    "menu_keys": [
+      "%p",
+      "5"
+    ],
     "_source": "docs/express-flows/dev-oe.md §2",
     "header": [
-      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
-       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
-
-      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run OE เอง)"},
-
-      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
-       "label": "วันที่จ่าย", "required": true},
-
-      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
-       "label": "ผู้จำหน่าย", "required": true,
-       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"},
-
-      {"do": "fill", "key": "txt_bill_no", "from": "bill_no", "label": "เลขที่บิล"},
-      {"do": "fill", "key": "txt_bill_date", "from": "bill_date", "as": "date",
-       "label": "รวท. ลงวันที่"},
-
-      {"do": "fill", "key": "txt_description", "from": "description", "max_len": 30,
-       "label": "คำอธิบาย"}
+      {
+        "do": "click",
+        "key": "btn_add",
+        "keys": "%a",
+        "label": "เพิ่ม",
+        "pause": "window",
+        "dialogs": "หลังกดเพิ่ม"
+      },
+      {
+        "do": "skip",
+        "label": "เลขที่เอกสาร (ให้ระบบ run OE เอง)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_date",
+        "from": "date",
+        "as": "date",
+        "label": "วันที่จ่าย",
+        "required": true
+      },
+      {
+        "do": "fill",
+        "key": "txt_supplier",
+        "from": "supplier_code",
+        "label": "ผู้จำหน่าย",
+        "required": true,
+        "after": "{ENTER}",
+        "pause": "window",
+        "dialogs": "หลังกรอกผู้จำหน่าย"
+      },
+      {
+        "do": "fill",
+        "key": "txt_bill_no",
+        "from": "bill_no",
+        "label": "เลขที่บิล"
+      },
+      {
+        "do": "fill",
+        "key": "txt_bill_date",
+        "from": "bill_date",
+        "as": "date",
+        "label": "รวท. ลงวันที่"
+      },
+      {
+        "do": "fill",
+        "key": "txt_description",
+        "from": "description",
+        "max_len": 30,
+        "label": "คำอธิบาย"
+      }
+    ],
+    "_draft": [
+      "wht"
+    ],
+    "_wht_NOTE": [
+      "ภาษีหัก ณ ที่จ่าย ไม่ใช่เอกสารแยกใบ — เป็นหน้าต่างซ้อนที่เปิดจากในหน้า OE",
+      "จึงเก็บเป็น sub-form ของ OE ไม่ใช่ชนิดเอกสารใหม่ (ตรงกับ payload ฝั่ง backend",
+      "ที่เก็บเป็น field 'withholding_tax' ใน OE)",
+      "ที่มา: docs/express-flows/dev-wht.md §2 — ยังไม่มีโค้ดเรียกใช้ลำดับนี้"
+    ],
+    "wht": [
+      {
+        "do": "click",
+        "key": "btn_wht",
+        "label": "ปุ่มภาษีหัก ณ ที่จ่าย",
+        "pause": "window",
+        "dialogs": "หลังเปิดหน้าภาษีหัก ณ ที่จ่าย"
+      },
+      {
+        "do": "fill",
+        "key": "txt_book_no",
+        "from": "book_no",
+        "required": true,
+        "label": "เล่มที่/เลขที่ใบหัก",
+        "_why": "Express รันเลขให้ไม่ได้ในเมนูนี้ ต้องส่งมาใน payload เสมอ (dev-wht.md §2 ข้อ 2)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_wht_date",
+        "from": "date",
+        "as": "date",
+        "label": "วันที่ออกหนังสือรับรอง"
+      },
+      {
+        "do": "skip",
+        "label": "งวดที่"
+      },
+      {
+        "do": "skip",
+        "label": "เลขที่เอกสารภายใน (ลิงก์จาก OE ให้เอง)"
+      },
+      {
+        "do": "skip",
+        "label": "รหัสผู้จำหน่าย + เลขประจำตัวผู้เสียภาษี (ดึงจากบิลหลัก)",
+        "count": 2
+      },
+      {
+        "do": "fill",
+        "key": "txt_income_category",
+        "from": "income_category",
+        "required": true,
+        "label": "ประเภทเงินได้ที่จ่าย"
+      },
+      {
+        "do": "fill",
+        "key": "txt_base_amount",
+        "from": "base_amount",
+        "as": "amount",
+        "required": true,
+        "label": "จำนวนเงินที่คำนวณภาษี (ก่อน VAT)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_rate",
+        "from": "rate",
+        "required": true,
+        "label": "อัตราภาษีที่หัก (%)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_condition",
+        "from": "condition",
+        "label": "เงื่อนไขการหัก (1 = หักตามปกติ)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_filing_type",
+        "from": "filing_type",
+        "required": true,
+        "label": "แบบยื่นภาษี",
+        "_why": "นิติบุคคล = พ.ง.ด.53 / บุคคลธรรมดา = พ.ง.ด.3 — เลือกผิดคือยื่นผิดแบบ (dev-wht.md §2 ข้อ 9)"
+      }
     ]
   },
-
   "IV": {
     "menu_label": "ขาย -> ข้อ 4 ขายเงินเชื่อ",
-    "menu_keys": ["%s", "4"],
+    "menu_keys": [
+      "%s",
+      "4"
+    ],
     "_source": "docs/express-flows/dev-service.md §2 (สเตปที่ 1)",
     "_warning": "PRD §4.3.1 ระบุช่อง PO/พนักงานขาย/เขตการขาย เพิ่มด้วย แต่ dev-service.md ไม่ได้พูดถึง — ต้องยืนยันที่หน้างานว่ามีกี่ช่อง",
     "header": [
-      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
-       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
-
-      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run IV เอง)"},
-
-      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
-       "label": "วันที่บิล", "required": true},
-
-      {"do": "fill", "key": "txt_customer", "from": "customer_code",
-       "label": "รหัสลูกค้า", "required": true,
-       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกลูกค้า"},
-
-      {"do": "fill", "key": "txt_po_reference", "from": "po_reference",
-       "label": "อ้างถึงใบสั่งซื้อลูกค้า"},
-      {"do": "fill", "key": "txt_salesman", "from": "salesman", "label": "พนักงานขาย"}
+      {
+        "do": "click",
+        "key": "btn_add",
+        "keys": "%a",
+        "label": "เพิ่ม",
+        "pause": "window",
+        "dialogs": "หลังกดเพิ่ม"
+      },
+      {
+        "do": "skip",
+        "label": "เลขที่เอกสาร (ให้ระบบ run IV เอง)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_date",
+        "from": "date",
+        "as": "date",
+        "label": "วันที่บิล",
+        "required": true
+      },
+      {
+        "do": "fill",
+        "key": "txt_customer",
+        "from": "customer_code",
+        "label": "รหัสลูกค้า",
+        "required": true,
+        "after": "{ENTER}",
+        "pause": "window",
+        "dialogs": "หลังกรอกลูกค้า"
+      },
+      {
+        "do": "fill",
+        "key": "txt_po_reference",
+        "from": "po_reference",
+        "label": "อ้างถึงใบสั่งซื้อลูกค้า"
+      },
+      {
+        "do": "fill",
+        "key": "txt_salesman",
+        "from": "salesman",
+        "label": "พนักงานขาย"
+      }
     ],
     "dialog_rules": [
       {
         "match": "ประเภทภาษีขาย|เกณฑ์เงินสด|เกณฑ์สิทธิ",
         "action": "choose:เกณฑ์เงินสด",
+        "keys": "",
         "_why": "งานบริการรับรู้ภาษีตอนรับเงิน ไม่ใช่ตอนออกบิล — กดตกลงเฉย ๆ จะได้เกณฑ์สิทธิซึ่งผิด (dev-service.md §2 ข้อ 5)",
+        "_keys_TODO": "เว้นว่างไว้ตั้งใจ — ไปกดจริงหน้าเครื่องแล้วค่อยเติม เช่น \"%c\" หรือ \"{DOWN}{ENTER}\" ห้ามเดา เพราะเลือกผิดจะเงียบ",
         "_warning": "กฎนี้จะยิงกับ IV ทุกใบ ถ้าขายสินค้าปกติ (ไม่ใช่บริการ) ต้องลบกฎนี้ออกหรือย้ายไปไว้ใน worker แยก"
       }
     ]
   },
-
   "PS": {
     "menu_label": "การเงิน -> ข้อ 2 จ่ายเงิน -> ข้อ 4 จ่ายชำระหนี้",
-    "menu_keys": ["%f", "2", "4"],
+    "menu_keys": [
+      "%f",
+      "2",
+      "4"
+    ],
     "_source": "docs/express-flows/dev-ps-re.md §2",
     "header": [
-      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
-       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
-
-      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run PS เอง)"},
-
-      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
-       "label": "วันที่ชำระ", "required": true},
-
-      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
-       "label": "ผู้จำหน่าย", "required": true,
-       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"}
+      {
+        "do": "click",
+        "key": "btn_add",
+        "keys": "%a",
+        "label": "เพิ่ม",
+        "pause": "window",
+        "dialogs": "หลังกดเพิ่ม"
+      },
+      {
+        "do": "skip",
+        "label": "เลขที่เอกสาร (ให้ระบบ run PS เอง)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_date",
+        "from": "date",
+        "as": "date",
+        "label": "วันที่ชำระ",
+        "required": true
+      },
+      {
+        "do": "fill",
+        "key": "txt_supplier",
+        "from": "supplier_code",
+        "label": "ผู้จำหน่าย",
+        "required": true,
+        "after": "{ENTER}",
+        "pause": "window",
+        "dialogs": "หลังกรอกผู้จำหน่าย"
+      }
     ],
     "dialog_rules": [
       {
@@ -182,23 +448,45 @@
       }
     ]
   },
-
   "RE": {
     "menu_label": "การเงิน -> ข้อ 1 รับเงิน -> ข้อ 5 รับชำระหนี้",
-    "menu_keys": ["%f", "1", "5"],
+    "menu_keys": [
+      "%f",
+      "1",
+      "5"
+    ],
     "_source": "docs/express-flows/dev-ps-re.md §2 + dev-service.md §2 (สเตปที่ 2)",
     "header": [
-      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
-       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
-
-      {"do": "skip", "label": "เลขที่เอกสาร (ให้ระบบ run RE เอง)"},
-
-      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
-       "label": "วันที่รับเงิน", "required": true},
-
-      {"do": "fill", "key": "txt_customer", "from": "customer_code",
-       "label": "รหัสลูกค้า", "required": true,
-       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกลูกค้า"}
+      {
+        "do": "click",
+        "key": "btn_add",
+        "keys": "%a",
+        "label": "เพิ่ม",
+        "pause": "window",
+        "dialogs": "หลังกดเพิ่ม"
+      },
+      {
+        "do": "skip",
+        "label": "เลขที่เอกสาร (ให้ระบบ run RE เอง)"
+      },
+      {
+        "do": "fill",
+        "key": "txt_date",
+        "from": "date",
+        "as": "date",
+        "label": "วันที่รับเงิน",
+        "required": true
+      },
+      {
+        "do": "fill",
+        "key": "txt_customer",
+        "from": "customer_code",
+        "label": "รหัสลูกค้า",
+        "required": true,
+        "after": "{ENTER}",
+        "pause": "window",
+        "dialogs": "หลังกรอกลูกค้า"
+      }
     ],
     "dialog_rules": [
       {

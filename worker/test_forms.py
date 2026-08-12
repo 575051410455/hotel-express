@@ -202,8 +202,7 @@ def test_choose_missing_option_fails_loudly() -> bool:
 
 def test_config_dialog_rules_loaded() -> bool:
     worker = ExpressIVStub()
-    rules = dict(worker.dialog_rules)
-    match = next((a for p, a in worker.dialog_rules if "เกณฑ์เงินสด" in p), None)
+    match = next((r[1] for r in worker.dialog_rules if "เกณฑ์เงินสด" in r[0]), None)
     ok = match == "choose:เกณฑ์เงินสด"
     print(f"  {'ok  ' if ok else 'FAIL'} กฎ choose: ของ IV มาจาก express_forms.json ({match})")
     # กฎจาก config ต้องมาก่อนกฎกลาง
@@ -216,6 +215,42 @@ def test_config_dialog_rules_loaded() -> bool:
 class ExpressIVStub(express_base.ExpressWorkerBase):
     DOC_PREFIX = "IV"
     DOC_NAME = "ขายเงินเชื่อ"
+
+
+def test_choose_falls_back_to_configured_keys() -> bool:
+    """UIA หาตัวเลือกไม่เจอ แต่ config ระบุคีย์ลัดไว้ -> ต้องส่งคีย์นั้น ไม่ใช่หยุดงาน"""
+    worker = ExpressIVStub()
+    sent: list[str] = []
+    worker._keys = lambda spec, **kw: sent.append(spec)
+    worker._pause = lambda kind="field", factor=1.0: None
+
+    dlg = FakeDialog(["อย่างอื่น"])
+    ok = worker._choose_in_dialog(dlg, "เกณฑ์เงินสด", keys="{DOWN}{ENTER}")
+    used = sent == ["{DOWN}{ENTER}"]
+    logged = any("choose-by-keys" in entry for entry in worker.dialog_log)
+    print(f"  {'ok  ' if ok and used else 'FAIL'} ใช้คีย์สำรองจาก config ({sent})")
+    print(f"  {'ok  ' if logged else 'FAIL'} บันทึกไว้ว่ายังไม่ได้ยืนยันผล (ตรวจย้อนหลังได้)")
+    return ok and used and logged
+
+
+def test_choose_without_keys_still_stops() -> bool:
+    """ไม่มีคีย์สำรอง = ยังต้องหยุด ไม่ใช่เดาลำดับตัวเลือกเอง"""
+    worker = ExpressIVStub()
+    worker._keys = lambda spec, **kw: None
+    ok = worker._choose_in_dialog(FakeDialog(["อย่างอื่น"]), "เกณฑ์เงินสด", keys=None)
+    print(f"  {'ok  ' if not ok else 'FAIL'} ไม่มี keys -> ยังหยุดเหมือนเดิม")
+    return not ok
+
+
+def test_rule_carries_keys() -> bool:
+    """กฎที่มี keys ต้องส่ง keys ออกมาให้ handle_dialogs ใช้"""
+    worker = ExpressIVStub()
+    worker.dialog_rules = [("ประเภทภาษีขาย", "choose:เกณฑ์เงินสด", "%c")] + list(worker.dialog_rules)
+    action, keys = worker._decide_dialog_action("กรุณาเลือกประเภทภาษีขาย")
+    ok = action == "choose:เกณฑ์เงินสด" and keys == "%c"
+    print(f"  {'ok  ' if ok else 'FAIL'} กฎส่ง keys ต่อให้ handle_dialogs ({action}, {keys})")
+    return ok
+
 
 
 def main() -> int:
@@ -238,6 +273,9 @@ def main() -> int:
         test_choose_picks_option(),
         test_choose_missing_option_fails_loudly(),
         test_config_dialog_rules_loaded(),
+        test_choose_falls_back_to_configured_keys(),
+        test_choose_without_keys_still_stops(),
+        test_rule_carries_keys(),
     ]
 
     passed = sum(1 for r in results if r)

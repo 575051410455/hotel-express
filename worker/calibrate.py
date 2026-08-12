@@ -764,6 +764,79 @@ def worker_methods() -> set[str]:
     return names
 
 
+def check_step_list(doc: str, list_name: str, steps: list[Any], inv: Inventory,
+                    methods: set[str], known_selectors: dict[str, set[str]],
+                    problems: list[str], warnings: list[str]) -> tuple[int, int]:
+    """ตรวจลำดับขั้นหนึ่งชุด คืน (จำนวนช่องกรอก, จำนวนช่องที่ไม่มี selector)"""
+    fills = 0
+    keyboard_only = 0
+    for index, step in enumerate(steps):
+        where = f"{doc}.{list_name}[{index}]"
+        if not isinstance(step, dict):
+            problems.append(f"{where}: ต้องเป็น object")
+            continue
+
+        action = step.get("do")
+        if action not in STEP_ACTIONS:
+            problems.append(f"{where}: action {action!r} ไม่รู้จัก (ใช้ได้: {', '.join(sorted(STEP_ACTIONS))})")
+            continue
+
+        # key ที่ขึ้นต้นด้วย _ เป็นคอมเมนต์ ตามคอนเวนชันเดียวกับทั้งไฟล์
+        unknown = {f for f in set(step) - STEP_FIELDS if not f.startswith("_")}
+        if unknown:
+            problems.append(f"{where}: field ที่ไม่รู้จัก {', '.join(sorted(unknown))}")
+
+        if action in ("click", "fill"):
+            key = step.get("key")
+            if not key:
+                problems.append(f"{where}: action {action} ต้องมี 'key'")
+            else:
+                group = step.get("group", "header_fields")
+                # ลำดับ field ประกาศ key เองได้ (ไฟล์นี้คือต้นทาง) แต่ถ้าไม่มี selector
+                # รองรับเลย แปลว่าช่องนี้จะใช้ keyboard ตลอด — ตั้งใจก็ได้ พิมพ์ผิดก็ได้
+                in_group = known_selectors.get(group, set())
+                if key not in in_group:
+                    keyboard_only += 1
+                    if action == "click" and not step.get("keys"):
+                        problems.append(
+                            f"{where}: ปุ่ม {group}.{key} ไม่มีทั้ง selector และ hotkey สำรอง "
+                            "('keys') — กดปุ่มนี้ไม่ได้เลย"
+                        )
+                    else:
+                        # เทียบเฉพาะ key ชนิดเดียวกัน (txt_ กับ txt_) — ปุ่มมี selector
+                        # ขณะที่ช่องกรอกไม่มี คือภาพปกติของ FoxPro ไม่ใช่ความผิดพลาด
+                        kin = key.split("_")[0] + "_"
+                        calibrated_kin = {k for k in in_group if k.startswith(kin)}
+                        if calibrated_kin:
+                            warnings.append(
+                                f"{where}: {group}.{key} ไม่มี selector ทั้งที่ {kin}* ตัวอื่น "
+                                f"มีแล้ว ({', '.join(sorted(calibrated_kin))}) — ตกสำรวจ หรือพิมพ์ผิด?"
+                            )
+        if action == "fill":
+            fills += 1
+            if "from" not in step and "value" not in step:
+                problems.append(f"{where}: action fill ต้องมี 'from' หรือ 'value'")
+            kind = step.get("as")
+            if kind is not None and kind not in VALUE_KINDS:
+                problems.append(f"{where}: as={kind!r} ไม่รู้จัก (ใช้ได้: {', '.join(sorted(VALUE_KINDS))})")
+
+        if action == "call":
+            method = step.get("method")
+            if not method:
+                problems.append(f"{where}: action call ต้องมี 'method'")
+            elif method not in methods:
+                problems.append(f"{where}: ไม่มีเมธอดชื่อ {method!r} ใน worker")
+
+        if action == "skip":
+            count = step.get("count", 1)
+            if not isinstance(count, int) or count < 1:
+                problems.append(f"{where}: count ต้องเป็นจำนวนเต็ม >= 1")
+            if not step.get("label"):
+                warnings.append(f"{where}: ไม่มี label — ไล่ลำดับ TAB จาก log ยากขึ้นมาก")
+
+    return fills, keyboard_only
+
+
 def cmd_check_forms(inv: Inventory, path: Path) -> int:
     print(RULE)
     print(f"CHECK FORMS — {path}")
@@ -829,92 +902,60 @@ def cmd_check_forms(inv: Inventory, path: Path) -> int:
             except re.error as exc:
                 problems.append(f"{where}: regex ใช้ไม่ได้ ({exc})")
 
+            keys = entry.get("keys") if isinstance(entry, dict) else None
+            if keys is not None and not isinstance(keys, str):
+                problems.append(f"{where}: keys ต้องเป็นข้อความ (เช่น \"%c\" หรือ \"{{DOWN}}{{ENTER}}\")")
+
             action = str(action)
             if action.startswith("choose:"):
                 if not action[len("choose:"):].strip():
                     problems.append(f"{where}: choose: ต้องระบุข้อความตัวเลือกต่อท้าย")
+                elif not keys:
+                    warnings.append(
+                        f"{where}: ยังไม่มี \"keys\" — ถ้า UIA มองไม่เห็นตัวเลือก (ปกติของ FoxPro) "
+                        "งานจะหยุดแทนที่จะเลือกมั่ว ไปกดจริงหน้าเครื่องแล้วเติมคีย์ลัด"
+                    )
+            elif keys:
+                warnings.append(f"{where}: มี keys แต่ action ไม่ใช่ choose: — keys จะไม่ถูกใช้")
             elif action not in DIALOG_ACTIONS:
                 problems.append(
                     f"{where}: action {action!r} ไม่รู้จัก "
                     f"(ใช้ได้: {', '.join(sorted(DIALOG_ACTIONS))}, choose:<ข้อความ>)"
                 )
 
-        steps = spec.get("header")
-        if not isinstance(steps, list) or not steps:
+        if not isinstance(spec.get("header"), list) or not spec.get("header"):
             problems.append(f"{doc}.header: ต้องเป็น list ที่ไม่ว่าง")
             continue
 
-
-        fills = 0
-        keyboard_only = 0
-        known_selectors = selectors_for(doc)
-        for index, step in enumerate(steps):
-            where = f"{doc}.header[{index}]"
-            if not isinstance(step, dict):
-                problems.append(f"{where}: ต้องเป็น object")
+        # ตรวจทุกลำดับขั้น ไม่ใช่แค่ header — OE มี sub-form 'wht' ซ้อนอยู่ด้วย
+        step_lists = {
+            name: value for name, value in spec.items()
+            if not name.startswith("_") and isinstance(value, list) and value
+            and all(isinstance(s, dict) and "do" in s for s in value)
+        }
+        drafts = set(spec.get("_draft") or [])
+        for list_name, steps in sorted(step_lists.items()):
+            if list_name == "header":
                 continue
+            # ลำดับที่ยังไม่มีโค้ดเรียกใช้: รายงานเป็น TODO ไม่ใช่ของพัง
+            # ไม่งั้น --check-forms จะแดงค้างตลอดจนคนเลิกอ่านผลมัน
+            sink = warnings if list_name in drafts else problems
+            found: list[str] = []
+            check_step_list(doc, list_name, steps, inv, methods,
+                            selectors_for(doc), found, warnings)
+            sink.extend(f"{item}  [ร่างไว้ ยังไม่มีโค้ดเรียกใช้]"
+                        if list_name in drafts else item for item in found)
 
-            action = step.get("do")
-            if action not in STEP_ACTIONS:
-                problems.append(f"{where}: action {action!r} ไม่รู้จัก (ใช้ได้: {', '.join(sorted(STEP_ACTIONS))})")
-                continue
-
-            unknown = set(step) - STEP_FIELDS
-            if unknown:
-                problems.append(f"{where}: field ที่ไม่รู้จัก {', '.join(sorted(unknown))}")
-
-            if action in ("click", "fill"):
-                key = step.get("key")
-                if not key:
-                    problems.append(f"{where}: action {action} ต้องมี 'key'")
-                else:
-                    group = step.get("group", "header_fields")
-                    # ลำดับ field ประกาศ key เองได้ (ไฟล์นี้คือต้นทาง) แต่ถ้าไม่มี selector
-                    # รองรับเลย แปลว่าช่องนี้จะใช้ keyboard ตลอด — ตั้งใจก็ได้ พิมพ์ผิดก็ได้
-                    in_group = known_selectors.get(group, set())
-                    if key not in in_group:
-                        keyboard_only += 1
-                        if action == "click" and not step.get("keys"):
-                            problems.append(
-                                f"{where}: ปุ่ม {group}.{key} ไม่มีทั้ง selector และ hotkey สำรอง "
-                                "('keys') — กดปุ่มนี้ไม่ได้เลย"
-                            )
-                        else:
-                            # เทียบเฉพาะ key ชนิดเดียวกัน (txt_ กับ txt_) — ปุ่มมี selector
-                            # ขณะที่ช่องกรอกไม่มี คือภาพปกติของ FoxPro ไม่ใช่ความผิดพลาด
-                            kin = key.split("_")[0] + "_"
-                            calibrated_kin = {k for k in in_group if k.startswith(kin)}
-                            if calibrated_kin:
-                                warnings.append(
-                                    f"{where}: {group}.{key} ไม่มี selector ทั้งที่ {kin}* ตัวอื่น "
-                                    f"มีแล้ว ({', '.join(sorted(calibrated_kin))}) — ตกสำรวจ หรือพิมพ์ผิด?"
-                                )
-            if action == "fill":
-                fills += 1
-                if "from" not in step and "value" not in step:
-                    problems.append(f"{where}: action fill ต้องมี 'from' หรือ 'value'")
-                kind = step.get("as")
-                if kind is not None and kind not in VALUE_KINDS:
-                    problems.append(f"{where}: as={kind!r} ไม่รู้จัก (ใช้ได้: {', '.join(sorted(VALUE_KINDS))})")
-
-            if action == "call":
-                method = step.get("method")
-                if not method:
-                    problems.append(f"{where}: action call ต้องมี 'method'")
-                elif method not in methods:
-                    problems.append(f"{where}: ไม่มีเมธอดชื่อ {method!r} ใน worker")
-
-            if action == "skip":
-                count = step.get("count", 1)
-                if not isinstance(count, int) or count < 1:
-                    problems.append(f"{where}: count ต้องเป็นจำนวนเต็ม >= 1")
-                if not step.get("label"):
-                    warnings.append(f"{where}: ไม่มี label — ไล่ลำดับ TAB จาก log ยากขึ้นมาก")
+        fills, keyboard_only = check_step_list(
+            doc, "header", spec["header"], inv, methods, selectors_for(doc),
+            problems, warnings)
+        steps = spec["header"]
 
         tabs = sum(int(s.get("count", 1)) for s in steps
                    if isinstance(s, dict) and s.get("do") == "skip")
         mode = "keyboard ล้วน" if keyboard_only == fills else f"{fills - keyboard_only}/{fills} ช่องมี selector"
-        print(f"  {doc}: {len(steps)} ขั้น ({fills} ช่องกรอก, TAB ข้าม {tabs} ครั้ง, {mode}) "
+        extra = f" + {', '.join(n for n in sorted(step_lists) if n != 'header')}" if len(step_lists) > 1 else ""
+        print(f"  {doc}: {len(steps)} ขั้น{extra} ({fills} ช่องกรอก, TAB ข้าม {tabs} ครั้ง, {mode}) "
               f"menu_keys={spec.get('menu_keys')}")
 
     if problems:
