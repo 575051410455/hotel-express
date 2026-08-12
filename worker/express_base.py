@@ -84,6 +84,12 @@ BASE_SETTINGS: dict[str, Any] = {
     "window_timeout": 30,
     "dialog_timeout": 5,
 
+    # เวลารอตอน "ลองหา control ทีละตัว" — ต้องสั้น ไม่ใช่ window_timeout
+    # เพราะใน strategy="auto" การหาไม่เจอคือเส้นทางปกติ (FoxPro ไม่มี AutomationId
+    # ให้เกือบทั้งหมด) ถ้าใช้ 30 วินาทีต่อช่อง เอกสารใบเดียวที่มี ~12 ช่อง
+    # จะเสียเวลารอ 6 นาทีก่อนได้เริ่มพิมพ์อะไรเลย และชน timeout ของ task ฝั่ง API
+    "probe_timeout": 1.5,
+
     # --- delay: FoxPro วาดจอช้า ปรับขึ้นได้ถ้าเครื่องช้า/ต่อผ่าน RDP ---
     "delays": {
         "keystroke": 0.15,
@@ -341,15 +347,46 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
     return merge(result, override)
 
 
+DOCUMENT_PREFIXES: tuple[str, ...] = ("RR", "GR", "PS", "OE", "IV", "SR", "RE")
+
+
 def load_element_overrides(path: str | os.PathLike[str],
-                           base: dict[str, Any]) -> dict[str, Any]:
-    """merge ไฟล์ JSON ทับ elements dict (deep merge)"""
+                           base: dict[str, Any],
+                           doc_prefix: Optional[str] = None) -> dict[str, Any]:
+    """
+    merge ไฟล์ JSON ทับ elements dict (deep merge)
+
+    ไฟล์รองรับสองระดับ:
+
+        {
+          "login_window": {...},          <- ใช้ร่วมทุกชนิดเอกสาร
+          "RR": {"header_fields": {...}}, <- ทับเฉพาะตอนรัน worker RR
+          "GR": {"header_fields": {...}}
+        }
+
+    ต้องแยกระดับแบบนี้เพราะ group ชื่อเดียวกัน (`header_fields`, `item_grid`)
+    หมายถึงคนละฟอร์มกันในแต่ละชนิดเอกสาร — ช่อง "วันที่" ของซื้อเงินเชื่อ
+    ไม่ใช่ control ตัวเดียวกับช่อง "วันที่" ของใบลดหนี้ ถ้า merge รวมกัน
+    การ calibrate RR จะไปพัง GR ทันที
+    """
     p = Path(path)
     if not p.exists():
         return base
-    overrides = json.loads(p.read_text(encoding="utf-8"))
+
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    # key ที่ขึ้นต้นด้วย _ เป็นคำอธิบายในไฟล์ ไม่ใช่ selector
+    shared = {k: v for k, v in raw.items()
+              if not k.startswith("_") and k not in DOCUMENT_PREFIXES}
+    merged = deep_merge(base, shared)
+
+    if doc_prefix:
+        scoped = raw.get(doc_prefix)
+        if isinstance(scoped, dict):
+            merged = deep_merge(merged, scoped)
+            log.info("ใช้ selector overrides เฉพาะของ %s", doc_prefix)
+
     log.info("โหลด selector overrides จาก %s", p)
-    return deep_merge(base, overrides)
+    return merged
 
 
 # =============================================================================
@@ -478,7 +515,8 @@ class ExpressWorkerBase:
             return None
 
         scope = parent if parent is not None else self.main
-        timeout = timeout if timeout is not None else self.settings["window_timeout"]
+        # probe_timeout ไม่ใช่ window_timeout — ดูคำอธิบายที่ BASE_SETTINGS
+        timeout = timeout if timeout is not None else self.settings["probe_timeout"]
 
         try:
             ctrl = scope.child_window(**kwargs)
@@ -1425,7 +1463,8 @@ def run_worker_cli(
             settings=overrides,
         )
         worker.elements = load_element_overrides(
-            resolve_path("express_elements.json"), worker.elements)
+            resolve_path("express_elements.json"), worker.elements,
+            doc_prefix=getattr(worker_cls, "DOC_PREFIX", None))
 
         # ตรวจ payload ก่อนเปิด Express — payload พังไม่ควรทำให้ Express ถูกเปิด
         # และ navigate ไปค้างที่ฟอร์มเปล่า (create_document จะตรวจซ้ำอีกรอบ

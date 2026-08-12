@@ -7,8 +7,24 @@
 | `express_base.py` | โครงร่วมของ worker ทุกชนิดเอกสาร — login, หา control, พิมพ์ไทย, popup, ทะเบียนกันเอกสารซ้ำ, abort, verify DBF **ไม่ผูกกับเอกสารชนิดใด** |
 | `express_rr_worker.py` | ซื้อเงินเชื่อ (`RR`) — เมนู ซื้อ → ข้อ 4 |
 | `express_gr_worker.py` | ใบลดหนี้ / ส่งคืนสินค้า (`GR`) — เมนู การเงิน → ข้อ 2 จ่ายเงิน → ข้อ 3 |
-| `inspect_express_ui.py` | เครื่องมือ dump control tree เพื่อหา selector จริง |
-| `express_elements.json` | override selector โดยไม่ต้องแก้โค้ด (merge ทับทั้ง RR และ GR) |
+| `inspect_express_ui.py` | เครื่องมือ dump control tree เพื่อหา selector จริง (ต้องรันบนเครื่องที่มี Express) |
+| `calibrate.py` | ตรวจ/สร้าง/แปลง selector และ popup rule — **ไม่ต้องมี pywinauto รันที่ไหนก็ได้** |
+| `express_elements.json` | override selector โดยไม่ต้องแก้โค้ด |
+| `CALIBRATION.md` | checklist ขั้นตอนจูนกับ Express ตัวจริง ตั้งแต่ส่องหน้าจอจนรันใบแรก |
+
+`express_elements.json` แยกสองระดับ: group ที่อยู่ระดับบนสุดใช้ร่วมทุกชนิดเอกสาร
+(เช่น `login_window`) ส่วน group ที่เป็นคนละฟอร์มกัน (`header_fields`, `item_grid`)
+ต้องอยู่ใต้หัวข้อชนิดเอกสาร — ช่อง "วันที่" ของ RR ไม่ใช่ control ตัวเดียวกับของ GR
+
+```json
+{
+  "login_window": { "txt_username": {"auto_id": "Text1", "control_type": "Edit"} },
+  "RR": { "header_fields": { "txt_date": {"auto_id": "Text1", "control_type": "Edit"} } },
+  "GR": { "header_fields": { "txt_date": {"auto_id": "Text8", "control_type": "Edit"} } }
+}
+```
+
+ตรวจไฟล์นี้ก่อนเอาไปรันเสมอ: `python calibrate.py --check`
 
 worker แต่ละตัวสืบทอด `ExpressWorkerBase` แล้วกำหนดแค่ `DOC_PREFIX`, `DOC_NAME`,
 `MENU_KEYS`, `WINDOW_KEY`, `ELEMENTS` และ implement `_header()` / `_items()` /
