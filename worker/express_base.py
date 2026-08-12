@@ -126,6 +126,11 @@ BASE_SETTINGS: dict[str, Any] = {
     "log_file": "logs/express.log",
     "ledger_file": "logs/completed_keys.json",
 
+    # True = ห้ามเปิด Express เอง ต้อง connect กับตัวที่เปิดค้างไว้เท่านั้น
+    # ใช้ตอน calibrate: ถ้า title_re ยังไม่ตรงกับหน้าต่างจริง การ "เปิดใหม่"
+    # จะได้ Express ตัวที่สองซ้อนขึ้นมา ซึ่งสับสนกว่าการหยุดแล้วบอกว่าหาไม่เจอ
+    "attach_only": False,
+
     "dry_run": False,                 # True = ทำทุกอย่างยกเว้นกดบันทึก
     "esc_count": 5,
     "max_dialog_rounds": 12,
@@ -1005,6 +1010,15 @@ class ExpressWorkerBase:
             else:
                 raise PWAElementNotFound("no existing window")
         except Exception:
+            if self.settings.get("attach_only"):
+                raise ExpressError(
+                    f"หาหน้าต่าง Express ที่ตรงกับ {title_re!r} ไม่เจอ "
+                    "(โหมด attach-only จึงไม่เปิดโปรแกรมใหม่ให้)\n"
+                    "  - เปิด Express แล้ว login ค้างไว้ก่อนรันสคริปต์\n"
+                    "  - ถ้าเปิดอยู่แล้วแต่ยังหาไม่เจอ แปลว่า title_re ยังไม่ตรงกับ "
+                    "ชื่อหน้าต่างจริง แก้ได้ที่ express_elements.json -> main_window.title_re"
+                ) from None
+
             exe = self.settings["exe_path"]
             log.info("ไม่พบ Express ที่เปิดอยู่ — เปิดใหม่จาก %s", exe)
             if not Path(exe).exists():
@@ -1579,6 +1593,8 @@ def build_base_arg_parser(description: str, epilog: str = "") -> argparse.Argume
     p.add_argument("--strategy", choices=["auto", "control", "keyboard"], default=None)
     p.add_argument("--dry-run", action="store_true",
                    help="ทำทุกขั้นตอนยกเว้นกดบันทึก (ซ้อมได้ปลอดภัย)")
+    p.add_argument("--attach-only", action="store_true",
+                   help="ห้ามเปิด Express เอง ต้องเปิด+login ค้างไว้ก่อน (แนะนำตอน calibrate)")
     p.add_argument("--verbose", action="store_true", help="log ระดับ DEBUG")
     return p
 
@@ -1591,6 +1607,8 @@ def settings_from_args(args: argparse.Namespace) -> dict[str, Any]:
         overrides["strategy"] = args.strategy
     if getattr(args, "dry_run", False):
         overrides["dry_run"] = True
+    if getattr(args, "attach_only", False):
+        overrides["attach_only"] = True
     return overrides
 
 

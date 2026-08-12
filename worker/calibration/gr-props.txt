@@ -1,0 +1,108 @@
+# ใบเก็บค่า Element ของหน้า GR (ใบลดหนี้ / ส่งคืนสินค้า)
+# =============================================================================
+# วิธีใช้
+#   1. เปิด Express -> การเงิน -> ข้อ 2 จ่ายเงิน -> ข้อ 3 ใบลดหนี้ ส่งคืนสินค้า
+#   2. เปิด Accessibility Insights -> Live Inspect
+#   3. ชี้ที่ control -> ถ้ามีกรอบไฮไลต์ ให้คลิกซ้ายล็อกเป้า -> ก๊อป property มาวางใต้หัวข้อ
+#   4. ตัวไหนชี้แล้ว "ไม่มีกรอบขึ้น" = UIA มองไม่เห็น -> ปล่อยว่างไว้ อย่าเดา
+#      (ปล่อยว่าง = ระบบใช้ keyboard แทน ซึ่งทำงานได้อยู่แล้ว)
+#   5. ส่งไฟล์นี้กลับมา หรือวางเนื้อหาในแชทก็ได้
+#
+# แปลงเข้าระบบด้วย:  python calibrate.py --from-a11y calibration/gr-props.txt --doc GR --write
+# =============================================================================
+
+
+# --- รอบที่ 1: หน้าต่างและปุ่ม (คุ้มที่สุด ทำก่อน) --------------------------
+
+# หน้าต่างเอกสาร GR ตัวนอกสุด (ชี้ที่แถบหัวข้อสีน้ำเงินของหน้าต่าง)
+# ต้องการ Name เป๊ะ ๆ เพื่อให้บอทดึงหน้าต่างถูกใบ ไม่สลับจอ
+# GR gr_window.title_re   <- ไม่ต้องใช้ --from-a11y กับตัวนี้ ตอบใน chat ว่า Name คืออะไรก็พอ
+
+# GR header_fields.btn_add
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR footer_actions.btn_save
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR item_grid.btn_process
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# ปุ่มแว่นขยายค้นหาใบ RR
+# GR header_fields.btn_search_rr
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+
+# --- รอบที่ 2: ช่องกรอกส่วนหัว (ได้ก็ดี ไม่ได้ไม่เป็นไร) --------------------
+# ถ้าชี้แล้วไม่มีกรอบขึ้นเลยสักช่อง = ปกติของ FoxPro ข้ามทั้งบล็อกนี้ไปได้
+
+# GR header_fields.txt_date
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR header_fields.txt_supplier
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR header_fields.txt_debit_note_no
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR header_fields.txt_debit_note_date
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR header_fields.txt_remarks
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# ช่อง "มูลค่าใบกำกับเดิม" — ดูคำถามข้อ 1 ในแชทก่อนว่าช่องนี้มีจริงไหม
+# GR header_fields.txt_original_amount
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+
+# --- รอบที่ 3: หน้าต่างแก้ไขรายการสินค้า (จุดอันตรายที่สุด) -----------------
+# เปิดโดยดับเบิลคลิกแถวสินค้าในกริด
+
+# ช่อง "ส่งคืนสินค้า" (Y/N) — กรอกผิดตัวเดียว สต็อกกับ VAT เพี้ยนทั้งใบ
+# GR item_dialog.txt_return_goods
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR item_dialog.txt_qty
+ControlType:
+Name:
+AutomationId:
+ClassName:
+
+# GR item_dialog.btn_ok
+ControlType:
+Name:
+AutomationId:
+ClassName:
