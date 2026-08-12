@@ -7,19 +7,25 @@ calibrate.py — เครื่องมือเตรียม/ตรวจ s
 รวมถึงเครื่องพัฒนาที่ไม่ได้ติดตั้ง Express — ใช้คู่กับ inspect_express_ui.py ที่ต้องรัน
 บนเครื่องที่มี Express จริงเท่านั้น
 
-แบ่งงานกันแบบนี้:
+แบ่งงานกันแบบนี้ — ทางหลักคือ **Accessibility Insights for Windows** (ฟรี จาก Microsoft)
+ซึ่งไม่ต้องลง Python บนเครื่องบัญชี:
 
-    เครื่องที่มี Express          เครื่องไหนก็ได้
-    ------------------           ---------------
-    inspect_express_ui.py   -->  calibrate.py --from-tree     -->  express_elements.json
-      --json tree.json                                             (แล้วเอากลับไปวางที่เครื่อง Express)
-    inspect_express_ui.py   -->  calibrate.py --from-dialogs  -->  DIALOG_RULES
-      --watch-dialogs > watch.log
+    เครื่องที่มี Express                  เครื่องไหนก็ได้
+    ------------------------             ---------------
+    Accessibility Insights          -->  calibrate.py --from-a11y   -->  express_elements.json
+      Live Inspect: ก๊อป property
+    Accessibility Insights          -->  แก้ express_forms.json ตรง ๆ  -->  --check-forms
+      Tab Stops: จดลำดับ TAB
+    Accessibility Insights          -->  calibrate.py --from-dialogs -->  DIALOG_RULES
+      Event Recorder: จับ popup
+
+    (ทางเลือก) inspect_express_ui.py -->  calibrate.py --from-tree
+      ใช้เมื่ออยากได้ tree ทั้งหน้าจอทีเดียว และเครื่องนั้นลง pywinauto ได้
 
 คำสั่ง
 ------
   python calibrate.py --inventory
-      แสดง selector ทุกตัวที่โค้ดเรียกหา + สถานะว่ายืนยันแล้วหรือยังเป็นค่าเดา
+      แสดง selector ทุกตัวที่ระบบใช้ + สถานะว่ายืนยันแล้วหรือยังเป็นค่าเดา
 
   python calibrate.py --skeleton express_elements.new.json
       สร้างไฟล์เปล่าที่มีครบทุก key ให้ไปเติมค่าจริง
@@ -27,8 +33,14 @@ calibrate.py — เครื่องมือเตรียม/ตรวจ s
   python calibrate.py --check
       ตรวจ express_elements.json: key ที่พิมพ์ผิด, spec ที่ใช้ไม่ได้, ความคืบหน้า
 
+  python calibrate.py --check-forms
+      ตรวจ express_forms.json: ลำดับ TAB, คีย์เมนู, action ที่ใช้ไม่ได้
+
+  python calibrate.py --from-a11y props.txt [--doc RR] [--write]
+      แปลง property ที่ก๊อปจาก Accessibility Insights Live Inspect เป็น selector
+
   python calibrate.py --from-tree tree.json [--write]
-      จับคู่ element ใน tree dump กับ key ที่โค้ดต้องการ แล้วเสนอ config ให้
+      จับคู่ element ใน tree dump กับ key ที่ต้องการ แล้วเสนอ config ให้
 
   python calibrate.py --from-dialogs watch.log
       แปลงข้อความ popup ที่เก็บมาเป็นบรรทัด DIALOG_RULES
@@ -146,6 +158,10 @@ class Inventory:
         self.lookups: list[tuple[str, str, int, str]] = []
         # group -> "shared" หรือชุด doc prefix ที่ประกาศ group นี้
         self.group_owners: dict[str, set[str]] = {}
+        # doc -> group -> keys ที่ประกาศไว้ใน express_forms.json
+        # ตั้งแต่ย้ายลำดับ field ไปเป็น config แล้ว ชื่อ key ไม่ได้อยู่ในโค้ดอีกต่อไป
+        # ต้องอ่านจากไฟล์ ไม่งั้น --inventory จะรายงานว่าไม่มีใครใช้ key พวกนี้
+        self.form_lookups: dict[str, dict[str, set[str]]] = {}
 
     @classmethod
     def load(cls) -> "Inventory":
@@ -161,6 +177,7 @@ class Inventory:
                 for group in dict_value:
                     inv.group_owners.setdefault(group, set()).add(owner)
             inv.lookups.extend(extract_lookups(tree, filename))
+        inv.form_lookups = extract_form_lookups()
         return inv
 
     def scope_of(self, group: str) -> str:
@@ -187,14 +204,19 @@ class Inventory:
             owner = FILE_OWNER.get(filename, "shared")
             if owner in ("shared", doc):
                 needed.setdefault(group, set()).add(key)
+        for group, keys in self.form_lookups.get(doc, {}).items():
+            needed.setdefault(group, set()).update(keys)
         return needed
 
     @property
     def required(self) -> dict[str, set[str]]:
-        """group -> set(key) ที่โค้ดเรียกหาจริง"""
+        """group -> set(key) ที่ถูกใช้จริง (จากทั้งโค้ดและ form config)"""
         needed: dict[str, set[str]] = {}
         for group, key, _, _ in self.lookups:
             needed.setdefault(group, set()).add(key)
+        for groups in self.form_lookups.values():
+            for group, keys in groups.items():
+                needed.setdefault(group, set()).update(keys)
         return needed
 
     def default_spec(self, group: str, key: str) -> Optional[dict[str, Any]]:
@@ -203,6 +225,31 @@ class Inventory:
 
     def sites(self, group: str, key: str) -> list[str]:
         return [f"{f}:{ln}" for g, k, ln, f in self.lookups if g == group and k == key]
+
+
+def extract_form_lookups() -> dict[str, dict[str, set[str]]]:
+    """อ่าน group.key ที่ express_forms.json อ้างถึง แยกตามชนิดเอกสาร"""
+    path = HERE / "express_forms.json"
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+
+    found: dict[str, dict[str, set[str]]] = {}
+    for doc, spec in raw.items():
+        if doc.startswith("_") or not isinstance(spec, dict):
+            continue
+        for step in spec.get("header") or []:
+            if not isinstance(step, dict) or step.get("do") not in ("click", "fill"):
+                continue
+            key = step.get("key")
+            if not key:
+                continue
+            group = step.get("group", "header_fields")
+            found.setdefault(doc, {}).setdefault(group, set()).add(str(key))
+    return found
 
 
 def merge_groups(dst: dict[str, dict[str, Any]], src: dict[str, Any]) -> None:
@@ -240,16 +287,41 @@ def flatten_for(raw: dict[str, Any], doc: Optional[str]) -> dict[str, Any]:
     return merged
 
 
+def selector_fields() -> set[str]:
+    """ดึงรายชื่อ field ที่ใช้ได้จริงมาจาก express_base โดยตรง
+
+    ถ้า hardcode ซ้ำไว้ที่นี่ วันที่ express_base เพิ่ม field ใหม่ --check จะฟ้อง
+    ว่า config ที่ถูกต้องเป็นของผิด — ให้ต้นทางเดียวเป็นคนบอกเสมอ
+    """
+    try:
+        import express_base  # noqa: PLC0415 — import ตอนใช้ เพื่อให้ calibrate รันได้แม้ไฟล์นี้หาย
+        source = Path(express_base.__file__).read_text(encoding="utf-8")
+    except Exception:
+        source = (HERE / "express_base.py").read_text(encoding="utf-8")
+
+    match = re.search(r"allowed\s*=\s*\{(.*?)\}", source, re.DOTALL)
+    if match:
+        found = set(re.findall(r'"([a-z_]+)"', match.group(1)))
+        if found:
+            return found
+    return {"auto_id", "name", "name_re", "control_type", "class_name", "found_index"}
+
+
+SELECTOR_FIELDS = selector_fields()
+
+
 def spec_is_usable(spec: Any) -> tuple[bool, str]:
     """spec ต้องมีอย่างน้อยหนึ่ง field ที่ child_window() รู้จัก"""
     if not isinstance(spec, dict):
         return False, "ต้องเป็น object"
-    known = {"auto_id", "name", "name_re", "control_type", "class_name", "found_index", "title", "title_re"}
+    known = SELECTOR_FIELDS
     used = set(spec) & known
     if not used:
         return False, f"ไม่มี field ที่ใช้ค้นหาได้เลย (รู้จัก: {', '.join(sorted(known))})"
-    if used == {"found_index"}:
-        return False, "มีแต่ found_index — ต้องมีเงื่อนไขอื่นประกอบ ไม่งั้นจับ element ผิดตัว"
+    # field พวกนี้เป็นตัวกรอง ไม่ใช่ตัวระบุ — มีแต่พวกนี้ = ไม่ได้ชี้ตัวไหนเลย
+    weak = {"found_index", "depth", "visible_only", "enabled_only"}
+    if used <= weak:
+        return False, f"มีแต่ {', '.join(sorted(used))} — ต้องมีเงื่อนไขระบุตัวตนประกอบ ไม่งั้นจับ element ผิดตัว"
     unknown = set(spec) - known
     if unknown:
         return False, f"field ที่ไม่รู้จัก: {', '.join(sorted(unknown))}"
@@ -667,6 +739,387 @@ def cmd_from_tree(inv: Inventory, tree_path: Path, write: bool, doc: Optional[st
 
 
 # ---------------------------------------------------------------------------
+# --check-forms
+# ---------------------------------------------------------------------------
+FORMS_FILE = HERE / "express_forms.json"
+STEP_ACTIONS = {"click", "skip", "fill", "call"}
+STEP_FIELDS = {
+    "do", "key", "group", "label", "count", "from", "value", "as", "max_len",
+    "after", "required", "pause", "dialogs", "keys", "method", "else_skip",
+}
+VALUE_KINDS = {"date", "amount"}
+
+
+def worker_methods() -> set[str]:
+    """เมธอดทั้งหมดที่ 'call' อ้างถึงได้ — อ่านจาก source ไม่ต้อง import"""
+    names: set[str] = set()
+    for filename in SOURCE_FILES:
+        path = HERE / filename
+        if not path.exists():
+            continue
+        for node in ast.walk(parse_source(path)):
+            if isinstance(node, ast.FunctionDef):
+                names.add(node.name)
+    return names
+
+
+def cmd_check_forms(inv: Inventory, path: Path) -> int:
+    print(RULE)
+    print(f"CHECK FORMS — {path}")
+    print(RULE)
+
+    if not path.exists():
+        print("ไม่พบไฟล์ — worker จะไม่มีลำดับ field ให้ทำตาม")
+        return 1
+
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"JSON ไม่ถูกต้อง: {exc}")
+        return 1
+
+    methods = worker_methods()
+    problems: list[str] = []
+    warnings: list[str] = []
+
+    override_raw = load_raw(Path(ELEMENTS_FILE))
+
+    def selectors_for(doc: str) -> dict[str, set[str]]:
+        """selector ที่เอกสารชนิดนี้จะเห็นจริง — ของเอกสารชนิดอื่นต้องไม่ปน"""
+        found: dict[str, set[str]] = {
+            group: {k for k, v in body.items() if isinstance(v, dict)}
+            for group, body in inv.defaults.items()
+        }
+        for group, body in flatten_for(override_raw, doc).items():
+            if isinstance(body, dict):
+                found.setdefault(group, set()).update(
+                    k for k, v in body.items() if isinstance(v, dict)
+                )
+        return found
+
+    for doc, spec in raw.items():
+        if doc.startswith("_"):
+            continue
+        if doc not in DOCUMENT_PREFIXES:
+            problems.append(f"{doc}: ไม่ใช่ชนิดเอกสารที่รู้จัก {DOCUMENT_PREFIXES}")
+            continue
+        if not isinstance(spec, dict):
+            problems.append(f"{doc}: ต้องเป็น object")
+            continue
+
+        if not spec.get("menu_keys"):
+            warnings.append(f"{doc}: ไม่มี menu_keys — navigate() จะ error ตอนรัน")
+
+        steps = spec.get("header")
+        if not isinstance(steps, list) or not steps:
+            problems.append(f"{doc}.header: ต้องเป็น list ที่ไม่ว่าง")
+            continue
+
+
+        fills = 0
+        keyboard_only = 0
+        known_selectors = selectors_for(doc)
+        for index, step in enumerate(steps):
+            where = f"{doc}.header[{index}]"
+            if not isinstance(step, dict):
+                problems.append(f"{where}: ต้องเป็น object")
+                continue
+
+            action = step.get("do")
+            if action not in STEP_ACTIONS:
+                problems.append(f"{where}: action {action!r} ไม่รู้จัก (ใช้ได้: {', '.join(sorted(STEP_ACTIONS))})")
+                continue
+
+            unknown = set(step) - STEP_FIELDS
+            if unknown:
+                problems.append(f"{where}: field ที่ไม่รู้จัก {', '.join(sorted(unknown))}")
+
+            if action in ("click", "fill"):
+                key = step.get("key")
+                if not key:
+                    problems.append(f"{where}: action {action} ต้องมี 'key'")
+                else:
+                    group = step.get("group", "header_fields")
+                    # ลำดับ field ประกาศ key เองได้ (ไฟล์นี้คือต้นทาง) แต่ถ้าไม่มี selector
+                    # รองรับเลย แปลว่าช่องนี้จะใช้ keyboard ตลอด — ตั้งใจก็ได้ พิมพ์ผิดก็ได้
+                    in_group = known_selectors.get(group, set())
+                    if key not in in_group:
+                        keyboard_only += 1
+                        if action == "click" and not step.get("keys"):
+                            problems.append(
+                                f"{where}: ปุ่ม {group}.{key} ไม่มีทั้ง selector และ hotkey สำรอง "
+                                "('keys') — กดปุ่มนี้ไม่ได้เลย"
+                            )
+                        else:
+                            # เทียบเฉพาะ key ชนิดเดียวกัน (txt_ กับ txt_) — ปุ่มมี selector
+                            # ขณะที่ช่องกรอกไม่มี คือภาพปกติของ FoxPro ไม่ใช่ความผิดพลาด
+                            kin = key.split("_")[0] + "_"
+                            calibrated_kin = {k for k in in_group if k.startswith(kin)}
+                            if calibrated_kin:
+                                warnings.append(
+                                    f"{where}: {group}.{key} ไม่มี selector ทั้งที่ {kin}* ตัวอื่น "
+                                    f"มีแล้ว ({', '.join(sorted(calibrated_kin))}) — ตกสำรวจ หรือพิมพ์ผิด?"
+                                )
+            if action == "fill":
+                fills += 1
+                if "from" not in step and "value" not in step:
+                    problems.append(f"{where}: action fill ต้องมี 'from' หรือ 'value'")
+                kind = step.get("as")
+                if kind is not None and kind not in VALUE_KINDS:
+                    problems.append(f"{where}: as={kind!r} ไม่รู้จัก (ใช้ได้: {', '.join(sorted(VALUE_KINDS))})")
+
+            if action == "call":
+                method = step.get("method")
+                if not method:
+                    problems.append(f"{where}: action call ต้องมี 'method'")
+                elif method not in methods:
+                    problems.append(f"{where}: ไม่มีเมธอดชื่อ {method!r} ใน worker")
+
+            if action == "skip":
+                count = step.get("count", 1)
+                if not isinstance(count, int) or count < 1:
+                    problems.append(f"{where}: count ต้องเป็นจำนวนเต็ม >= 1")
+                if not step.get("label"):
+                    warnings.append(f"{where}: ไม่มี label — ไล่ลำดับ TAB จาก log ยากขึ้นมาก")
+
+        tabs = sum(int(s.get("count", 1)) for s in steps
+                   if isinstance(s, dict) and s.get("do") == "skip")
+        mode = "keyboard ล้วน" if keyboard_only == fills else f"{fills - keyboard_only}/{fills} ช่องมี selector"
+        print(f"  {doc}: {len(steps)} ขั้น ({fills} ช่องกรอก, TAB ข้าม {tabs} ครั้ง, {mode}) "
+              f"menu_keys={spec.get('menu_keys')}")
+
+    if problems:
+        print()
+        print(f"❌ ปัญหาที่ต้องแก้ ({len(problems)})")
+        for item in problems:
+            print(f"   - {item}")
+    if warnings:
+        print()
+        print(f"⚠  ควรดู ({len(warnings)})")
+        for item in warnings:
+            print(f"   - {item}")
+    if not problems and not warnings:
+        print()
+        print("ไม่พบปัญหา")
+
+    print()
+    print("หมายเหตุ: ตัวตรวจนี้บอกได้แค่ว่า config ถูกรูปแบบ")
+    print("          **ไม่ได้ยืนยันว่าลำดับ TAB ตรงกับหน้าจอ Express จริง**")
+    print("          เรื่องนั้นต้องจดจาก Accessibility Insights -> Tab Stops")
+    return 1 if problems else 0
+
+
+# ---------------------------------------------------------------------------
+# --from-a11y  (Accessibility Insights for Windows)
+# ---------------------------------------------------------------------------
+# ชื่อ property ที่ Accessibility Insights แสดง -> key ใน elements dict
+A11Y_PROPERTY_MAP = {
+    "controltype": "control_type",
+    "control type": "control_type",
+    "localizedcontroltype": "control_type",
+    "name": "name",
+    "automationid": "auto_id",
+    "automation id": "auto_id",
+    "classname": "class_name",
+    "class name": "class_name",
+    "frameworkid": "framework_id",
+    "framework id": "framework_id",
+}
+
+# หัวข้อบอกว่า block ถัดไปเป็นของ key ไหน:  "# footer_actions.btn_save"
+# หรือระบุชนิดเอกสารด้วย:                    "# RR footer_actions.btn_save"
+TARGET_LINE = re.compile(
+    r"^\s*[#\[]+\s*(?:(?P<doc>[A-Z]{2})[\s:]+)?"
+    r"(?P<group>[a-z0-9_]+)\.(?P<key>[a-z0-9_]+)\s*\]?\s*$"
+)
+PROPERTY_LINE = re.compile(r"^\s*(?P<key>[A-Za-z ]+)\s*[:=]\s*(?P<value>.*?)\s*$")
+
+# ชื่อปุ่มใน Express มักมี hotkey ต่อท้าย เช่น "บันทึกข้อมูล [F9]", "เพิ่มข้อมูล (Alt+A)"
+# ส่วนท้ายพวกนี้เปลี่ยนได้ตามเวอร์ชัน/ภาษา จึงไม่ควร match แบบตรงตัวทั้งสตริง
+HOTKEY_SUFFIX = re.compile(r"\s*[\[\(][^\]\)]*[\]\)]\s*$")
+
+
+def spec_from_properties(props: dict[str, str]) -> tuple[dict[str, Any], list[str]]:
+    """แปลง property ที่ copy มาจาก Accessibility Insights เป็น selector spec"""
+    notes: list[str] = []
+    spec: dict[str, Any] = {}
+
+    auto_id = props.get("auto_id", "").strip()
+    name = props.get("name", "").strip()
+    control_type = props.get("control_type", "").strip()
+    class_name = props.get("class_name", "").strip()
+
+    if auto_id:
+        spec["auto_id"] = auto_id
+    elif name:
+        stem = HOTKEY_SUFFIX.sub("", name).strip()
+        if stem and stem != name:
+            # จับด้วยส่วนที่นิ่ง แล้วปล่อยท้ายเป็น wildcard
+            spec["name_re"] = f"^{re.escape(stem)}.*"
+            notes.append(f"ชื่อมี hotkey ต่อท้าย ({name!r}) -> ใช้ name_re จับเฉพาะ {stem!r}")
+        else:
+            spec["name"] = name
+    else:
+        notes.append("ไม่มีทั้ง AutomationId และ Name — ระบุตัวตนไม่ได้ ต้องหา element อื่น")
+        return {}, notes
+
+    if control_type:
+        # Accessibility Insights แสดงเป็น "button" / "UIA_ButtonControlTypeId" แล้วแต่มุมมอง
+        cleaned = control_type.strip()
+        cleaned = re.sub(r"^UIA_|ControlTypeId$", "", cleaned)
+        spec["control_type"] = cleaned[:1].upper() + cleaned[1:]
+    elif class_name:
+        spec["class_name"] = class_name
+        notes.append("ไม่มี ControlType — ใช้ ClassName แทน")
+
+    return spec, notes
+
+
+def parse_a11y_text(text: str) -> list[tuple[Optional[str], str, str, dict[str, str]]]:
+    """อ่านไฟล์ที่ประกอบจาก property ที่ copy มา คืน (doc, group, key, props)"""
+    blocks: list[tuple[Optional[str], str, str, dict[str, str]]] = []
+    doc = group = key = None
+    props: dict[str, str] = {}
+
+    def flush() -> None:
+        if group and key and props:
+            blocks.append((doc, group, key, dict(props)))
+
+    for line in text.splitlines():
+        target = TARGET_LINE.match(line)
+        if target:
+            flush()
+            props = {}
+            doc = target.group("doc")
+            group = target.group("group")
+            key = target.group("key")
+            continue
+        if not line.strip():
+            continue
+        prop = PROPERTY_LINE.match(line)
+        if prop and group:
+            label = prop.group("key").strip().lower()
+            mapped = A11Y_PROPERTY_MAP.get(label)
+            if mapped:
+                props[mapped] = prop.group("value").strip().strip('"')
+
+    flush()
+    return blocks
+
+
+def cmd_from_a11y(inv: Inventory, path: Path, write: bool, doc: Optional[str]) -> int:
+    if not path.exists():
+        print(f"ไม่พบไฟล์ {path}", file=sys.stderr)
+        return 2
+
+    raw_text = path.read_text(encoding="utf-8", errors="replace")
+
+    # .a11ytest เป็นไฟล์ผลลัพธ์ของ Accessibility Insights เอง — ลองอ่านเป็น JSON ก่อน
+    if path.suffix.lower() == ".a11ytest" or raw_text.lstrip().startswith("{"):
+        try:
+            json.loads(raw_text)
+        except json.JSONDecodeError:
+            print(RULE)
+            print("อ่านไฟล์นี้ไม่ได้")
+            print(RULE)
+            print("ไฟล์ .a11ytest ของ Accessibility Insights ไม่ใช่ข้อความธรรมดาเสมอไป")
+            print("(บางเวอร์ชันบีบอัดไว้) เครื่องมือนี้จะไม่เดาโครงสร้างที่ยืนยันไม่ได้")
+            print()
+            print("ใช้วิธีที่ชัวร์กว่าแทน: ใน Live Inspect คลิกล็อก element แล้วก๊อป property")
+            print("มาวางเป็นไฟล์ข้อความ ตามรูปแบบใน CALIBRATION.md")
+            return 2
+        print("หมายเหตุ: อ่าน .a11ytest เป็น JSON ได้ แต่ยังไม่รองรับการแกะโครงสร้างนี้")
+        print("          ให้ก๊อป property จาก Live Inspect มาวางเป็นไฟล์ข้อความแทน")
+        return 2
+
+    blocks = parse_a11y_text(raw_text)
+
+    print(RULE)
+    print(f"FROM ACCESSIBILITY INSIGHTS — {path}  ({len(blocks)} element)")
+    print(RULE)
+
+    if not blocks:
+        print("ไม่พบ block ที่อ่านได้")
+        print()
+        print("รูปแบบไฟล์ที่ต้องการ — หัวข้อบอกว่า element นี้คือ key ไหน แล้วตามด้วย")
+        print("property ที่ก๊อปมาจาก Live Inspect:")
+        print()
+        print("  # RR footer_actions.btn_save")
+        print("  ControlType: Button")
+        print("  Name: บันทึกข้อมูล [F9]")
+        print("  AutomationId:")
+        print("  ClassName: Button")
+        return 2
+
+    required = inv.required
+    proposal: dict[str, Any] = {}
+    problems: list[str] = []
+    accepted = 0
+
+    for block_doc, group, key, props in blocks:
+        target_doc = block_doc or doc
+        label = f"{group}.{key}"
+
+        if key not in required.get(group, set()):
+            problems.append(f"{label}: โค้ดไม่เคยอ่าน key นี้ (พิมพ์ผิด? ดู --inventory)")
+            continue
+
+        spec, notes = spec_from_properties(props)
+        if not spec:
+            problems.append(f"{label}: {notes[0] if notes else 'ข้อมูลไม่พอ'}")
+            continue
+
+        ok, reason = spec_is_usable(spec)
+        if not ok:
+            problems.append(f"{label}: {reason}")
+            continue
+
+        scope = inv.scope_of(group)
+        if scope == "per-doc" and not target_doc:
+            problems.append(
+                f"{label}: group นี้เป็นคนละฟอร์มกันในแต่ละเอกสาร "
+                f"ต้องระบุชนิดเอกสารในหัวข้อ (เช่น '# RR {label}') หรือใส่ --doc"
+            )
+            continue
+
+        accepted += 1
+        print(f"  [ok] {label:<32} {compact(spec)}")
+        for note in notes:
+            print(f"       - {note}")
+
+        if scope == "per-doc":
+            proposal.setdefault(target_doc, {}).setdefault(group, {})[key] = spec
+        else:
+            proposal.setdefault(group, {})[key] = spec
+
+    if problems:
+        print()
+        print(f"❌ ข้ามไป {len(problems)} รายการ")
+        for item in problems:
+            print(f"   - {item}")
+
+    print()
+    print(RULE)
+    print(f"รับไว้ {accepted} จาก {len(blocks)} element")
+    print(RULE)
+    print()
+    print("⚠ ค่าที่ได้จาก Accessibility Insights ถือว่า 'ยืนยันแล้ว' ก็ต่อเมื่อคุณเห็น")
+    print("  กรอบไฮไลต์ล้อมรอบ control ตัวนั้นจริง ๆ ตอนชี้ ไม่ใช่แค่เห็นชื่อในรายการ")
+    print("  ทดสอบซ้ำด้วย --strategy control ก่อนถือว่าใช้ได้")
+
+    if write and proposal:
+        out = HERE / "express_elements.suggested.json"
+        out.write_text(json.dumps(proposal, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print()
+        print(f"เขียนลง {out}")
+        print("merge เข้า express_elements.json ด้วยมือ แล้วรัน --check")
+    elif proposal:
+        print("  เติม --write เพื่อเขียนลง express_elements.suggested.json")
+
+    return 1 if problems else 0
+
+
+# ---------------------------------------------------------------------------
 # --from-dialogs
 # ---------------------------------------------------------------------------
 TEXT_LINE = re.compile(r"^\s*-\s+'(?P<text>.+)'\s*$")
@@ -788,6 +1241,10 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--inventory", action="store_true", help="แสดง selector ทุกตัวที่โค้ดเรียกหา + สถานะ")
     mode.add_argument("--skeleton", metavar="OUT.JSON", help="สร้างไฟล์เปล่าที่มีครบทุก key")
     mode.add_argument("--check", action="store_true", help="ตรวจ express_elements.json")
+    mode.add_argument("--check-forms", action="store_true",
+                      help="ตรวจ express_forms.json (ลำดับ TAB + คีย์เมนู)")
+    mode.add_argument("--from-a11y", metavar="PROPS.TXT",
+                      help="แปลง property ที่ก๊อปจาก Accessibility Insights เป็น selector")
     mode.add_argument("--from-tree", metavar="TREE.JSON", help="เสนอ selector จาก tree dump")
     mode.add_argument("--from-dialogs", metavar="WATCH.LOG", help="แปลงข้อความ popup เป็น DIALOG_RULES")
 
@@ -826,6 +1283,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return cmd_skeleton(inv, Path(args.skeleton))
     if args.check:
         return cmd_check(inv, raw, elements_path)
+    if args.check_forms:
+        return cmd_check_forms(inv, FORMS_FILE)
+    if args.from_a11y:
+        return cmd_from_a11y(inv, Path(args.from_a11y), args.write, args.doc)
     if args.from_tree:
         return cmd_from_tree(inv, Path(args.from_tree), args.write, args.doc)
     return 2

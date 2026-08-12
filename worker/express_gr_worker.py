@@ -70,45 +70,28 @@ GR_ELEMENTS: dict[str, Any] = {
                             "control_type": "MenuItem"},
     },
     "header_fields": {
+        # ช่องกรอกทั้งหมด (txt_*) ถอดออกโดยตั้งใจ — ดูกติกาที่ BASE_ELEMENTS
         "btn_add": {"name": "เพิ่ม", "control_type": "Button"},
-        "txt_doc_no": {"auto_id": "txtDocNo", "control_type": "Edit"},
-        "txt_date": {"auto_id": "txtDate", "control_type": "Edit"},
-        "txt_supplier": {"auto_id": "txtSupplier", "control_type": "Edit"},
-        # แว่นขยายค้นหาใบซื้อ (RR) ที่จะหักกลบ
-        "btn_search_rr": {"auto_id": "btnSearchRR", "control_type": "Button"},
-        # มูลค่าตามใบกำกับเดิม
-        "txt_original_amount": {"auto_id": "txtOrgAmount", "control_type": "Edit"},
-        # เลขที่ใบอนุมัติลดหนี้ของผู้ขาย (เช่น "07")
-        "txt_debit_note_no": {"auto_id": "txtDebitNoteNo", "control_type": "Edit"},
-        "txt_debit_note_date": {"auto_id": "txtDebitNoteDate", "control_type": "Edit"},
-        "txt_remarks": {"auto_id": "txtRemarks", "control_type": "Edit"},
     },
     "rr_popup": {
         # หน้าต่างเลือกใบซื้อ (RR) ที่จะอ้างถึง
         "title_re": r".*(เลือก)?.*(ใบรับสินค้า|ใบกำกับ|ซื้อเงินเชื่อ).*",
-        "grid": {"auto_id": "gridRR", "control_type": "Table"},
         "btn_ok": {"name": "ตกลง", "control_type": "Button"},
     },
     "item_grid": {
-        "grid_area": {"auto_id": "gridItems", "control_type": "Table"},
         "btn_process": {"name": "ทำงาน", "control_type": "Button"},
     },
     "item_dialog": {
         # หน้าต่างแก้ไขรายการ (เปิดด้วยการ double-click แถว)
         "title_re": r".*(รายการ|สินค้า).*",
-        # ช่อง "ส่งคืนสินค้า" Y/N  <-- ช่องที่อันตรายที่สุดของเอกสารนี้
-        "txt_return_goods": {"auto_id": "txtReturnGoods", "control_type": "Edit"},
-        "txt_qty": {"auto_id": "txtQty", "control_type": "Edit"},
-        # ราคาต่อหน่วย (ใช้เมื่อ return_goods = Y)
-        "txt_unit_price": {"auto_id": "txtUnitPrice", "control_type": "Edit"},
-        # จำนวนเงิน/ส่วนลดต่อหน่วย (ใช้เมื่อ return_goods = N)
-        "txt_amount": {"auto_id": "txtAmount", "control_type": "Edit"},
+        # NOTE: ช่อง "ส่งคืนสินค้า" Y/N คือช่องที่อันตรายที่สุดของเอกสารนี้
+        #       ตอนนี้ยังไม่มี selector -> กรอกด้วยลำดับ TAB ล้วน
+        #       ต้องยืนยันลำดับ TAB ของหน้าต่างนี้ก่อนเปิดใช้จริงเด็ดขาด
         "btn_ok": {"name": "ตกลง", "control_type": "Button"},
     },
     "settlement": {
         # แท็บการชำระ — ประเภทใบลดหนี้
         # default ของ Express = "เก็บไว้หักตอนจ่ายชำระหนี้"
-        "cmb_type": {"auto_id": "cmbDebitNoteType", "control_type": "ComboBox"},
     },
     "footer_actions": {
         "btn_save": {"name": "บันทึก", "control_type": "Button"},
@@ -286,79 +269,6 @@ class ExpressGRWorker(ExpressWorkerBase):
           idempotency_key    กันสร้างเอกสารซ้ำ            (ควรส่งเสมอ)
         """
         return self.create_document(data)
-
-    def _header(self, data: dict[str, Any]) -> None:
-        """ส่วนหัวใบลดหนี้ — ลำดับ field ตายตัว ห้ามสลับ"""
-        log.info("STEP 4: กรอกส่วนหัวใบลดหนี้")
-        self._focus_main()
-
-        # 4.1 กดปุ่มเพิ่ม
-        self._click("header_fields", "btn_add", fallback_keys="%a")
-        self._pause("window")
-        self.handle_dialogs(context="หลังกดเพิ่ม")
-
-        # 4.2 เลขที่เอกสาร -> ข้าม ให้ระบบ run เลข GR เอง
-        self._skip_field("เลขที่ใบลดหนี้ (ให้ระบบ run GR เอง)")
-
-        # 4.3 วันที่คืนของ
-        doc_date = self._date(data["date"])
-        log.info("  [วันที่] %s", doc_date)
-        self._fill_field("header_fields", "txt_date", doc_date, label="วันที่")
-
-        # 4.4 ผู้จำหน่าย -> ENTER แล้วอาจมี popup
-        supplier = str(data["supplier_code"])
-        log.info("  [ผู้จำหน่าย] %s", supplier)
-        self._fill_field("header_fields", "txt_supplier", supplier,
-                         after="{ENTER}", label="ผู้จำหน่าย")
-        self._pause("window")
-        self.handle_dialogs(context="หลังกรอกผู้จำหน่าย")
-
-        # 4.5 อ้างถึงใบซื้อ (RR) ที่จะหักกลบ
-        self._select_reference_rr(str(data["ref_rr_no"]))
-
-        # 4.6 มูลค่าตามใบกำกับเดิม
-        if data.get("original_amount") not in (None, ""):
-            amount = to_amount(data["original_amount"], label="มูลค่าใบกำกับเดิม")
-            log.info("  [มูลค่าใบกำกับเดิม] %s", amount)
-            self._fill_field("header_fields", "txt_original_amount", amount,
-                             label="มูลค่าใบกำกับเดิม")
-        else:
-            self._skip_field("มูลค่าใบกำกับเดิม")
-
-        # 4.7 เลขที่ใบอนุมัติลดหนี้ของผู้ขาย
-        if data.get("debit_note_no"):
-            log.info("  [เลขที่ใบอนุมัติลดหนี้] %s", data["debit_note_no"])
-            self._fill_field("header_fields", "txt_debit_note_no",
-                             str(data["debit_note_no"]), label="เลขที่ใบอนุมัติลดหนี้")
-        else:
-            self._skip_field("เลขที่ใบอนุมัติลดหนี้")
-
-        # 4.8 วันที่ใบอนุมัติลดหนี้
-        if data.get("debit_note_date"):
-            note_date = self._date(data["debit_note_date"])
-            log.info("  [วันที่ใบอนุมัติลดหนี้] %s", note_date)
-            self._fill_field("header_fields", "txt_debit_note_date", note_date,
-                             label="วันที่ใบอนุมัติลดหนี้")
-        else:
-            self._skip_field("วันที่ใบอนุมัติลดหนี้")
-
-        # 4.9 ประเภทราคา -> ข้าม Express ตั้งตามใบ RR ที่อ้างถึงให้เอง
-        #     (ปกติเป็น "ราคาไม่รวม VAT" ตามใบซื้อเดิม)
-        self._skip_field("ประเภทราคา (ตามใบ RR ที่อ้างถึง)")
-
-        # 4.10 หมายเหตุ (Express จำกัด 30 ตัว ตัดเองกันโดน truncate เงียบ ๆ)
-        remarks_raw = str(data.get("remarks", ""))
-        remarks = remarks_raw[:30]
-        if remarks:
-            if len(remarks_raw) > 30:
-                log.warning("หมายเหตุยาวเกิน 30 ตัว ถูกตัดเป็น %r", remarks)
-            log.info("  [หมายเหตุ] %s", remarks)
-            self._fill_field("header_fields", "txt_remarks", remarks, label="หมายเหตุ")
-        else:
-            self._skip_field("หมายเหตุ")
-
-        self.handle_dialogs(context="จบส่วนหัว")
-        log.info("ส่วนหัวเสร็จ")
 
     def _select_reference_rr(self, rr_no: str) -> None:
         """เปิดหน้าต่างเลือกใบซื้อ แล้วเลือกใบ RR ที่จะหักกลบ"""

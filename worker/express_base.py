@@ -154,12 +154,18 @@ DEFAULT_DIALOG_ACTION = "accept"
 
 
 # selector ที่ทุกชนิดเอกสารใช้ร่วมกัน — worker แต่ละตัว merge ของตัวเองทับ
+#
+# กติกาของไฟล์นี้: **ห้ามใส่ selector ที่ยังไม่ได้ยืนยันกับ Express ตัวจริง**
+# selector ที่หาไม่เจอไม่ได้ error เฉย ๆ แต่เสียเวลารอ probe_timeout ทุกช่อง
+# ทุกครั้งที่รัน ส่วน key ที่ไม่มีค่าเลยจะ fallback ไป keyboard ทันทีโดยไม่รอ
+# -> "ไม่ใส่" เร็วกว่าและปลอดภัยกว่า "ใส่ค่าเดา" เสมอ
+# เหลือไว้ได้เฉพาะ title_re และปุ่มที่อ้างด้วยข้อความไทยบนหน้าจอจริง
 BASE_ELEMENTS: dict[str, Any] = {
     "login_window": {
         "title_re": r".*(Express|ลงทะเบียน|เข้าใช้ระบบ).*",
-        "txt_username": {"auto_id": "txtUser", "control_type": "Edit", "found_index": 0},
-        "txt_password": {"auto_id": "txtPassword", "control_type": "Edit", "found_index": 1},
-        "cmb_company": {"auto_id": "cmbCompany", "control_type": "ComboBox"},
+        # txt_username / txt_password / cmb_company ถูกถอดออกโดยตั้งใจ
+        # -> login() มี keyboard fallback ครบอยู่แล้ว (พิมพ์ช่องแรก แล้ว TAB ไล่ลงมา)
+        # ใส่กลับได้จาก express_elements.json เมื่อยืนยันค่าจริงจากหน้างานแล้ว
         "btn_submit": {"name": "ตกลง", "control_type": "Button"},
     },
     "main_window": {
@@ -349,6 +355,33 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
 
 DOCUMENT_PREFIXES: tuple[str, ...] = ("RR", "GR", "PS", "OE", "IV", "SR", "RE")
 
+FORMS_FILE = "express_forms.json"
+_FORM_CACHE: Optional[dict[str, Any]] = None
+
+
+def load_form_spec(doc_prefix: str, path: Optional[str | os.PathLike[str]] = None) -> dict[str, Any]:
+    """โหลดลำดับ field + คีย์เมนูของเอกสารชนิดหนึ่งจาก express_forms.json
+
+    แยกออกมาเป็นไฟล์เพราะสองค่านี้ (ลำดับ TAB, Alt hotkey ของเมนูไทย) เดาไม่ได้
+    ต้องไปจดจากหน้าจอจริง — คนที่ไปหน้างานควรแก้ได้โดยไม่ต้องแตะ Python
+    """
+    global _FORM_CACHE
+    if path is None and _FORM_CACHE is not None:
+        return dict(_FORM_CACHE.get(doc_prefix) or {})
+
+    target = Path(path) if path is not None else resolve_path(FORMS_FILE)
+    data: dict[str, Any] = {}
+    if target.exists():
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+            data = {k: v for k, v in raw.items() if not k.startswith("_")}
+        except (json.JSONDecodeError, OSError) as exc:
+            log.error("อ่าน %s ไม่ได้: %s", target, exc)
+
+    if path is None:
+        _FORM_CACHE = data
+    return dict(data.get(doc_prefix) or {})
+
 
 def load_element_overrides(path: str | os.PathLike[str],
                            base: dict[str, Any],
@@ -432,6 +465,12 @@ class ExpressWorkerBase:
         self.elements = elements if elements is not None else merged
         self.settings = {**BASE_SETTINGS, **(settings or {})}
         self.dialog_rules = list(COMMON_DIALOG_RULES) + list(self.EXTRA_DIALOG_RULES)
+
+        # ลำดับ field และคีย์เมนูของเอกสารชนิดนี้ (ดู express_forms.json)
+        self.forms = load_form_spec(self.DOC_PREFIX)
+        menu_keys = self.forms.get("menu_keys")
+        if menu_keys and not self.settings.get("menu_keys"):
+            self.settings["menu_keys"] = tuple(menu_keys)
 
         self.username = username
         self.password = password
@@ -1105,8 +1144,90 @@ class ExpressWorkerBase:
             self.abort_transaction()
             raise
 
+    # -----------------------------------------------------------------
+    # ลำดับ field ของส่วนหัว — ขับด้วย config ไม่ใช่โค้ด
+    # -----------------------------------------------------------------
+    # ลำดับ TAB คือค่าที่ต้องไปนั่งจดจากหน้าจอจริง และเป็นจุดที่ผิดแล้วเงียบที่สุด
+    # (ข้อมูลลงผิดช่องโดยไม่มี error) การเก็บไว้เป็น JSON แปลว่าคนที่ไปหน้างาน
+    # แก้ลำดับได้เองโดยไม่ต้องแตะ Python และไม่ต้อง review โค้ดใหม่
+    def _run_step(self, step: dict[str, Any], data: dict[str, Any]) -> None:
+        action = step.get("do")
+        group = step.get("group", "header_fields")
+        label = step.get("label", step.get("key", action or "?"))
+
+        if action == "skip":
+            self._skip_field(label, count=int(step.get("count", 1)))
+            return
+
+        if action == "click":
+            self._click(group, step["key"], fallback_keys=step.get("keys"))
+
+        elif action == "fill":
+            raw = data.get(step["from"]) if "from" in step else step.get("value")
+            if raw in (None, ""):
+                if step.get("required"):
+                    raise ValidationError(f"ต้องมีค่า {step.get('from')} สำหรับช่อง {label}")
+                self._skip_field(label)
+                return
+
+            value = self._format_value(raw, step, label)
+            log.info("  [%s] %s", label, value)
+            self._fill_field(group, step["key"], value,
+                             after=step.get("after", "{TAB}"), label=label)
+
+        elif action == "call":
+            method = getattr(self, step["method"], None)
+            if method is None:
+                raise ExpressError(f"form config อ้างถึงเมธอดที่ไม่มี: {step['method']}")
+            raw = data.get(step["from"]) if "from" in step else None
+            if "from" in step and raw in (None, ""):
+                if step.get("required"):
+                    raise ValidationError(f"ต้องมีค่า {step['from']}")
+                self._skip_field(step.get("else_skip", label))
+                return
+            method(str(raw)) if "from" in step else method()
+
+        else:
+            raise ExpressError(f"form config มี action ที่ไม่รู้จัก: {action!r}")
+
+        if step.get("pause"):
+            self._pause(str(step["pause"]))
+        if step.get("dialogs"):
+            self.handle_dialogs(context=str(step["dialogs"]))
+
+    def _format_value(self, raw: Any, step: dict[str, Any], label: str) -> str:
+        kind = step.get("as")
+        if kind == "date":
+            return self._date(raw)
+        if kind == "amount":
+            return to_amount(raw, label=label)
+
+        text = str(raw)
+        max_len = step.get("max_len")
+        if max_len and len(text) > int(max_len):
+            # Express ตัดให้เองแบบเงียบ ๆ — ตัดเองแล้ว log จะได้รู้ว่าอะไรหาย
+            trimmed = text[: int(max_len)]
+            log.warning("%s ยาวเกิน %s ตัว ถูกตัดเป็น %r", label, max_len, trimmed)
+            return trimmed
+        return text
+
+    def header_steps(self) -> list[dict[str, Any]]:
+        return list(self.forms.get("header") or [])
+
     def _header(self, data: dict[str, Any]) -> None:
-        raise NotImplementedError("subclass ต้อง implement _header()")
+        steps = self.header_steps()
+        if not steps:
+            raise NotImplementedError(
+                f"ไม่มีลำดับ field ของ {self.DOC_PREFIX} — เพิ่มใน express_forms.json "
+                "หรือ implement _header() เอง"
+            )
+        log.info("STEP 4: กรอกส่วนหัวเอกสาร (%d ขั้น จาก form config)", len(steps))
+        self._focus_main()
+        for index, step in enumerate(steps, 1):
+            log.debug("  step %d/%d: %s", index, len(steps), step)
+            self._run_step(step, data)
+        self.handle_dialogs(context="จบส่วนหัว")
+        log.info("ส่วนหัวเสร็จ")
 
     def _items(self, data: dict[str, Any]) -> None:
         raise NotImplementedError("subclass ต้อง implement _items()")
@@ -1404,17 +1525,52 @@ def print_accessibility_insights_guide() -> None:
          ClassName ..................... "class_name"
          (ถ้าซ้ำหลายตัว) ............... "found_index": 0, 1, 2 ...
 
- [5] ใส่ค่าที่ได้ลงไฟล์ express_elements.json (แนะนำ) แทนการแก้โค้ด
+     ** ปุ่มใน Express มัก มี hotkey ต่อท้ายชื่อ **
+     เช่น Name = "บันทึกข้อมูล [F9]" หรือ "เพิ่มข้อมูล (Alt+A)"
+     ถ้าใช้ "name" จะเทียบแบบตรงตัวทั้งสตริงแล้วพลาด — ให้ใช้ name_re แทน:
+         {"name_re": "^บันทึกข้อมูล.*", "control_type": "Button"}
+     (calibrate.py --from-a11y แปลงให้อัตโนมัติ)
 
- [6] ถ้า Accessibility Insights มองไม่เห็นอะไรเลยนอกจากหน้าต่างใหญ่:
+ [5] ให้ calibrate.py แปลงและตรวจให้ แทนการพิมพ์ JSON เอง
+         ก๊อป property มาวางเป็นไฟล์ props.txt โดยขึ้นหัวข้อว่าเป็น key ไหน:
+
+             # RR footer_actions.btn_save
+             ControlType: Button
+             Name: บันทึกข้อมูล [F9]
+
+         แล้วรัน:
+             python calibrate.py --from-a11y props.txt --write
+             python calibrate.py --check
+
+ [6] เป้าหมายที่คุ้มที่สุด 3 อย่าง (เรียงตามความสำคัญ)
+       (ก) หน้าต่าง — title/ClassName ของหน้าต่างเอกสารแต่ละใบ
+           ทำให้บอทดึงหน้าต่างถูกใบ ไม่สลับจอ
+       (ข) popup — ข้อความ + ปุ่ม "ตกลง"/"ยกเลิก" ของกล่องเตือน
+           พวกนี้มัก เป็น Standard Windows Dialog ที่ UIA เห็นชัด แม้ตัวฟอร์มจะไม่เห็น
+           ได้มาแล้วบอทกดผ่าน popup ได้แม่นยำ ไม่ต้องเดาคีย์
+       (ค) ปุ่มคำสั่ง — เพิ่ม / ทำงาน / บันทึก / เครื่องพิมพ์สีเหลือง-แดง
+
+ [7] ลำดับ TAB — ใช้โหมด Tab Stops ของ Accessibility Insights
+     กด Tab Stops -> Start recording แล้วไล่กด TAB ในฟอร์มจนครบ
+     จะเห็นลำดับเป็นตัวเลขบนหน้าจอ จดแล้วใส่ลง express_forms.json
+     (ไม่ต้องแก้ Python) แล้วตรวจด้วย:
+         python calibrate.py --check-forms
+
+     ลำดับ TAB ผิด = ข้อมูลลงผิดช่องแบบเงียบ ๆ ไม่มี error ให้เห็น
+     จึงเป็นค่าที่ต้องยืนยันกับหน้าจอจริงมากที่สุดในระบบนี้
+
+ [8] ถ้า Accessibility Insights มองไม่เห็นอะไรเลยนอกจากหน้าต่างใหญ่:
      ** นี่คือพฤติกรรมปกติของ Visual FoxPro ** ไม่ใช่ว่าคุณทำผิด
-     ทางออก: ตั้ง settings["strategy"] = "keyboard"
-     -> ต้อง **นับจำนวน TAB ให้ตรงกับฟอร์มจริง** ใน _header() ของ worker ตัวนั้น
-        โดยจดลำดับ field จากการกรอกด้วยมือ 1 รอบ
+     ทางออก: ปล่อยให้ selector ว่างไว้ (strategy "auto" จะ fallback ไป keyboard เอง)
+     สิ่งที่ต้องทำแทนคือทำข้อ [7] ให้แม่น
 
- [7] เก็บข้อความ popup จริง (สำคัญมาก)
-         python inspect_express_ui.py --watch-dialogs 120
-     แล้วกดบันทึกเอกสารด้วยมือ 1 ใบ เพื่อดักข้อความ popup ทุกตัว
+ [9] เก็บข้อความ popup จริง (สำคัญมาก)
+     ทางหลัก: Accessibility Insights -> Event Recorder
+       กด Start แล้วสลับไปกดบันทึกเอกสารด้วยมือ 1 ใบ popup ที่เด้งจะถูกบันทึก
+     ทางเลือก (ถ้าเครื่องนั้นลง pywinauto ได้):
+       python inspect_express_ui.py --watch-dialogs 120 > watch.log
+     แล้วแปลงเป็นกฎ:
+       python calibrate.py --from-dialogs watch.log
      เอาไปเติมใน COMMON_DIALOG_RULES / EXTRA_DIALOG_RULES แทนการเดา
 
 ================================================================================

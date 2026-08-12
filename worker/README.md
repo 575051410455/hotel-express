@@ -7,10 +7,24 @@
 | `express_base.py` | โครงร่วมของ worker ทุกชนิดเอกสาร — login, หา control, พิมพ์ไทย, popup, ทะเบียนกันเอกสารซ้ำ, abort, verify DBF **ไม่ผูกกับเอกสารชนิดใด** |
 | `express_rr_worker.py` | ซื้อเงินเชื่อ (`RR`) — เมนู ซื้อ → ข้อ 4 |
 | `express_gr_worker.py` | ใบลดหนี้ / ส่งคืนสินค้า (`GR`) — เมนู การเงิน → ข้อ 2 จ่ายเงิน → ข้อ 3 |
-| `inspect_express_ui.py` | เครื่องมือ dump control tree เพื่อหา selector จริง (ต้องรันบนเครื่องที่มี Express) |
-| `calibrate.py` | ตรวจ/สร้าง/แปลง selector และ popup rule — **ไม่ต้องมี pywinauto รันที่ไหนก็ได้** |
+| `calibrate.py` | ตรวจ/สร้าง/แปลง selector, ลำดับ TAB และ popup rule — **ไม่ต้องมี pywinauto รันที่ไหนก็ได้** |
 | `express_elements.json` | override selector โดยไม่ต้องแก้โค้ด |
-| `CALIBRATION.md` | checklist ขั้นตอนจูนกับ Express ตัวจริง ตั้งแต่ส่องหน้าจอจนรันใบแรก |
+| `express_forms.json` | **ลำดับ TAB ของส่วนหัว + คีย์เข้าเมนู** ของแต่ละชนิดเอกสาร |
+| `test_forms.py` | ตรวจว่าลำดับใน `express_forms.json` ทำงานถูก (รันได้โดยไม่ต้องมี Express) |
+| `CALIBRATION.md` | checklist จูนกับ Express ตัวจริงด้วย **Accessibility Insights** |
+| `inspect_express_ui.py` | (ทางเลือก) dump control tree ทั้งหน้าจอ — ต้องมี pywinauto บนเครื่องที่มี Express |
+
+**เครื่องมือหลักในการเก็บค่าหน้างานคือ [Accessibility Insights for Windows](https://accessibilityinsights.io/downloads/)**
+(ฟรี จาก Microsoft) — ไม่ต้องลง Python บนเครื่องบัญชี ใช้ Live Inspect เก็บ property,
+Tab Stops จดลำดับ TAB, Event Recorder จับ popup แล้วเอามาแปลงด้วย `calibrate.py`
+
+`express_forms.json` แยกออกมาเพราะ **ลำดับ TAB คือค่าที่ผิดแล้วเงียบที่สุด**
+(ข้อมูลลงผิดช่องโดยไม่มี error) คนที่ไปหน้างานจึงต้องแก้ได้เองโดยไม่ต้องแตะ Python:
+
+```bash
+python calibrate.py --check-forms   # ตรวจลำดับ TAB + คีย์เมนู
+python test_forms.py                # ตรวจว่ารันแล้วได้ลำดับตามที่เขียนไว้จริง
+```
 
 `express_elements.json` แยกสองระดับ: group ที่อยู่ระดับบนสุดใช้ร่วมทุกชนิดเอกสาร
 (เช่น `login_window`) ส่วน group ที่เป็นคนละฟอร์มกัน (`header_fields`, `item_grid`)

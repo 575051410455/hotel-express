@@ -62,28 +62,18 @@ RR_ELEMENTS: dict[str, Any] = {
         "menu_rr": {"name_re": r".*ซื้อเงินเชื่อ.*", "control_type": "MenuItem"},
     },
     "header_fields": {
+        # ช่องกรอกทั้งหมด (txt_*) ถอดออกโดยตั้งใจ — ดูกติกาที่ BASE_ELEMENTS
+        # ทุกช่องกรอกผ่าน _fill_field() ซึ่ง fallback ไปพิมพ์ตามลำดับ TAB ให้เอง
         "btn_add": {"name": "เพิ่ม", "control_type": "Button"},
-        "txt_department": {"auto_id": "txtDepartment", "control_type": "Edit"},
-        "txt_doc_no": {"auto_id": "txtDocNo", "control_type": "Edit"},
-        "txt_date": {"auto_id": "txtDate", "control_type": "Edit"},
-        "txt_supplier": {"auto_id": "txtSupplier", "control_type": "Edit"},
-        "btn_search_po": {"auto_id": "btnSearchPO", "control_type": "Button"},
-        "txt_bill_no": {"auto_id": "txtBillNo", "control_type": "Edit"},
-        "txt_bill_date": {"auto_id": "txtBillDate", "control_type": "Edit"},
-        "txt_remarks": {"auto_id": "txtRemarks", "control_type": "Edit"},
     },
     "po_popup": {
         # หน้าต่าง "เลือกใบสั่งซื้อ"
         "title_re": r".*(เลือกใบสั่งซื้อ|ใบสั่งซื้อ).*",
-        "grid": {"auto_id": "gridPO", "control_type": "Table"},
         "btn_ok": {"name": "ตกลง", "control_type": "Button"},
     },
     "item_grid": {
-        "grid_area": {"auto_id": "gridItems", "control_type": "Table"},
         "btn_select_all": {"name": "เลือกทุกรายการ", "control_type": "Button"},
         "btn_process": {"name": "ทำงาน", "control_type": "Button"},
-        # ช่องจำนวนรับ ในหน้าต่างแก้ไขรายการ (กรณีรับบางส่วน)
-        "txt_qty": {"auto_id": "txtQty", "control_type": "Edit"},
         "btn_qty_ok": {"name": "ตกลง", "control_type": "Button"},
         "col_status_index": 0,
     },
@@ -180,77 +170,6 @@ class ExpressRRWorker(ExpressWorkerBase):
                           (ทะเบียนอยู่ที่ settings["ledger_file"])
         """
         return self.create_document(data)
-
-    def _header(self, data: dict[str, Any]) -> None:
-        """ส่วนหัวเอกสาร — ลำดับ field ตายตัว ห้ามสลับ"""
-        log.info("STEP 4: กรอกส่วนหัวเอกสาร")
-        self._focus_main()
-
-        # 4.1 กดปุ่มเพิ่ม
-        self._click("header_fields", "btn_add", fallback_keys="%a")
-        self._pause("window")
-        self.handle_dialogs(context="หลังกดเพิ่ม")
-
-        # 4.2 แผนก -> ข้าม
-        self._skip_field("แผนก")
-
-        # 4.3 เลขที่ใบรับสินค้า -> ข้าม ให้ระบบ run เลข RR เอง
-        self._skip_field("เลขที่ใบรับสินค้า (ให้ระบบ run RR เอง)")
-
-        # 4.4 วันที่
-        doc_date = self._date(data["date"])
-        log.info("  [วันที่] %s", doc_date)
-        self._fill_field("header_fields", "txt_date", doc_date, label="วันที่")
-
-        # 4.5 ผู้จำหน่าย -> ENTER แล้วอาจมี popup ยืนยัน
-        supplier = str(data["supplier_code"])
-        log.info("  [ผู้จำหน่าย] %s", supplier)
-        self._fill_field("header_fields", "txt_supplier", supplier,
-                         after="{ENTER}", label="ผู้จำหน่าย")
-        self._pause("window")
-        self.handle_dialogs(context="หลังกรอกผู้จำหน่าย")
-
-        # 4.6 อ้างถึงใบสั่งซื้อ
-        po_number = data.get("po_number")
-        if po_number:
-            self._select_po(str(po_number))
-        else:
-            self._skip_field("อ้างถึงใบสั่งซื้อ (ไม่ระบุ PO)")
-
-        # 4.7 เลขที่บิล
-        if data.get("bill_no"):
-            log.info("  [เลขที่บิล] %s", data["bill_no"])
-            self._fill_field("header_fields", "txt_bill_no",
-                             str(data["bill_no"]), label="เลขที่บิล")
-        else:
-            self._skip_field("เลขที่บิล")
-
-        # 4.8 รวท. ลงวันที่
-        if data.get("bill_date"):
-            bill_date = self._date(data["bill_date"])
-            log.info("  [รวท. ลงวันที่] %s", bill_date)
-            self._fill_field("header_fields", "txt_bill_date",
-                             bill_date, label="วันที่บิล")
-        else:
-            self._skip_field("รวท. ลงวันที่")
-
-        # 4.9 หมายเหตุ (Express จำกัด 30 ตัว ตัดเองกันโดน truncate เงียบ ๆ)
-        remarks_raw = str(data.get("remarks", ""))
-        remarks = remarks_raw[:30]
-        if remarks:
-            if len(remarks_raw) > 30:
-                log.warning("หมายเหตุยาวเกิน 30 ตัว ถูกตัดเป็น %r", remarks)
-            log.info("  [หมายเหตุ] %s", remarks)
-            self._fill_field("header_fields", "txt_remarks", remarks,
-                             label="หมายเหตุ")
-        else:
-            self._skip_field("หมายเหตุ")
-
-        # 4.10 เครดิต / ครบกำหนด -> ข้าม Express เติมจาก master ผู้จำหน่ายเอง
-        self._skip_field("เครดิต/ครบกำหนด (Express เติมจาก master)", count=2)
-
-        self.handle_dialogs(context="จบส่วนหัว")
-        log.info("ส่วนหัวเสร็จ")
 
     def _select_po(self, po_number: str) -> None:
         """เปิดหน้าต่าง 'เลือกใบสั่งซื้อ' แล้วเลือกแถวที่ตรงกับ po_number"""

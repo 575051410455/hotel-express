@@ -1,0 +1,92 @@
+{
+  "_README": [
+    "ลำดับ field ของส่วนหัวเอกสาร + คีย์เข้าเมนู — แก้ที่นี่ ไม่ต้องแตะ Python",
+    "",
+    "สองอย่างนี้เดาจากที่อื่นไม่ได้ ต้องจดจากหน้าจอ Express จริง:",
+    "  menu_keys : Alt hotkey ของเมนูภาษาไทย",
+    "  header    : ลำดับที่ cursor วิ่งเมื่อกด TAB (ผิดแล้วเงียบ ข้อมูลลงผิดช่อง)",
+    "",
+    "เก็บลำดับจริงด้วย Accessibility Insights -> โหมด Tab Stops",
+    "แล้วตรวจไฟล์นี้ด้วย: python calibrate.py --check-forms",
+    "",
+    "action ที่ใช้ได้:",
+    "  {\"do\":\"click\", \"key\":\"btn_add\", \"keys\":\"%a\"}      กดปุ่ม (keys = hotkey สำรอง)",
+    "  {\"do\":\"skip\",  \"label\":\"แผนก\", \"count\":1}          ข้ามด้วย TAB",
+    "  {\"do\":\"fill\",  \"key\":\"txt_date\", \"from\":\"date\"}    กรอกค่าจาก payload",
+    "  {\"do\":\"call\",  \"method\":\"_select_po\", \"from\":\"po_number\"}   เรียกเมธอดพิเศษ",
+    "",
+    "ตัวเลือกเสริมของ fill:",
+    "  as: date | amount   แปลงค่าก่อนพิมพ์ (date = แปลง พ.ศ. ให้ด้วย)",
+    "  max_len: 30         ตัดเองพร้อม log (Express ตัดให้เงียบ ๆ)",
+    "  after: \"{ENTER}\"    คีย์ปิดท้าย (default \"{TAB}\")",
+    "  required: true      ไม่มีค่า = error ตั้งแต่ยังไม่แตะ Express",
+    "  pause / dialogs     หน่วงและเคลียร์ popup หลังช่องนี้",
+    "",
+    "ถ้าไม่ใส่ required ไว้ แล้ว payload ไม่มีค่า ระบบจะ 'ข้ามด้วย TAB' ให้",
+    "— สำคัญมาก เพราะจำนวน TAB ต้องเท่าเดิมเสมอ ไม่งั้นช่องถัดไปเลื่อน"
+  ],
+
+  "RR": {
+    "menu_label": "ซื้อ -> ข้อ 4 ซื้อเงินเชื่อ",
+    "menu_keys": ["%p", "4"],
+    "header": [
+      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
+       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
+
+      {"do": "skip", "label": "แผนก"},
+      {"do": "skip", "label": "เลขที่ใบรับสินค้า (ให้ระบบ run RR เอง)"},
+
+      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
+       "label": "วันที่", "required": true},
+
+      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
+       "label": "ผู้จำหน่าย", "required": true,
+       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"},
+
+      {"do": "call", "method": "_select_po", "from": "po_number",
+       "else_skip": "อ้างถึงใบสั่งซื้อ (ไม่ระบุ PO)"},
+
+      {"do": "fill", "key": "txt_bill_no", "from": "bill_no", "label": "เลขที่บิล"},
+      {"do": "fill", "key": "txt_bill_date", "from": "bill_date", "as": "date",
+       "label": "รวท. ลงวันที่"},
+      {"do": "fill", "key": "txt_remarks", "from": "remarks", "max_len": 30,
+       "label": "หมายเหตุ"},
+
+      {"do": "skip", "label": "เครดิต/ครบกำหนด (Express เติมจาก master)", "count": 2}
+    ]
+  },
+
+  "GR": {
+    "menu_label": "การเงิน -> ข้อ 2 จ่ายเงิน -> ข้อ 3 ใบลดหนี้ ส่งคืนสินค้า",
+    "menu_keys": ["%f", "2", "3"],
+    "header": [
+      {"do": "click", "key": "btn_add", "keys": "%a", "label": "เพิ่ม",
+       "pause": "window", "dialogs": "หลังกดเพิ่ม"},
+
+      {"do": "skip", "label": "เลขที่ใบลดหนี้ (ให้ระบบ run GR เอง)"},
+
+      {"do": "fill", "key": "txt_date", "from": "date", "as": "date",
+       "label": "วันที่", "required": true},
+
+      {"do": "fill", "key": "txt_supplier", "from": "supplier_code",
+       "label": "ผู้จำหน่าย", "required": true,
+       "after": "{ENTER}", "pause": "window", "dialogs": "หลังกรอกผู้จำหน่าย"},
+
+      {"do": "call", "method": "_select_reference_rr", "from": "ref_rr_no",
+       "required": true},
+
+      {"do": "fill", "key": "txt_original_amount", "from": "original_amount",
+       "as": "amount", "label": "มูลค่าใบกำกับเดิม"},
+
+      {"do": "fill", "key": "txt_debit_note_no", "from": "debit_note_no",
+       "label": "เลขที่ใบอนุมัติลดหนี้"},
+      {"do": "fill", "key": "txt_debit_note_date", "from": "debit_note_date",
+       "as": "date", "label": "วันที่ใบอนุมัติลดหนี้"},
+
+      {"do": "skip", "label": "ประเภทราคา (ตามใบ RR ที่อ้างถึง)"},
+
+      {"do": "fill", "key": "txt_remarks", "from": "remarks", "max_len": 30,
+       "label": "หมายเหตุ"}
+    ]
+  }
+}
